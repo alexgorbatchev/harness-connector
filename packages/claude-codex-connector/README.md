@@ -3,7 +3,9 @@
 # What It Does
 
 - **One event model for both agents**: Claude and Codex threads emit the same `AgentEvent` stream: turns, streamed text and reasoning, commands, file diffs, tool calls, plans, token usage, and rate limits.
-- **Interactive approvals**: Command, file-change, and tool permission prompts surface as `approval.requested` events and are answered with `respondToApproval`.
+- **Interactive approvals**: Command, file-change, tool, and Codex permission-grant prompts surface as `approval.requested` events and are answered with `respondToApproval`.
+- **Questions and forms**: Claude's `AskUserQuestion`, Codex's `request_user_input`, and MCP elicitations from either agent surface as `input.requested` events with one question model, answered with `respondToInput`.
+- **Steering**: `steer` adds a message to the running turn instead of queueing a new one.
 - **Existing logins**: Uses whatever `claude auth login` and `codex login` already set up, including subscription plans; the library never sees a token.
 - **Live usage limits**: Reads session and weekly limit windows on demand and streams updates during turns.
 - **Token history**: Aggregates daily token usage per model from the CLIs' local transcripts.
@@ -15,7 +17,7 @@
 2. `getStatus` reports whether the CLI is installed, its version, the signed-in account, and the models it offers.
 3. `startThread` launches a session in a working directory with a permission mode, inside an Effect `Scope`.
 4. You `subscribe` to the thread's events, then `sendMessage`; events stream as the agent works.
-5. When the agent needs permission, you answer the approval; `interrupt` stops the running turn.
+5. When the agent needs permission or asks a question, you answer it; `steer` redirects the running turn and `interrupt` stops it.
 6. Closing the scope ends the session and its CLI process.
 
 # How it Really Works
@@ -25,8 +27,12 @@
 - Child processes inherit the host environment except the session markers a parent Claude Code session sets (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, its messaging socket, and similar), so a host app launched from inside Claude Code does not attach its agents to that session. Pass `env` to point at another account, for example `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
 - Permission modes map to each CLI's own controls: `ask` uses Claude's `default` mode and Codex's `untrusted` approval policy with a workspace-write sandbox; `acceptEdits` uses `acceptEdits` and `on-request`; `fullAccess` uses `bypassPermissions` and `never` with no sandbox.
 - `getStatus` and Claude's `getUsageLimits` start a short-lived session that sends no prompt, so probing costs no tokens. Claude limits come from the SDK's `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET` call and may break when the SDK changes it.
-- Codex server requests the library does not model (user-input prompts, MCP elicitations, dynamic tool calls) are answered with a JSON-RPC "method not supported" error, so the turn continues instead of hanging.
-- Events are not replayed: subscribe before `sendMessage`. Pending approvals are cancelled when the thread's scope closes.
+- Steering a Claude turn sends the message with `priority: "now"`: Claude Code cuts off the reply or tool call in flight and continues the same turn with the new input, so an interrupted command may be re-run. Codex steers through `turn/steer` without cancelling running commands.
+- Claude Code starts turns by itself, for example when a background task finishes; those arrive as a `turn.started` the caller did not request.
+- MCP elicitation forms map each field to a question: enums become options, booleans become Yes/No, and submitted answers are converted back to numbers, booleans, or arrays. URL-mode elicitations carry the URL to open in `request.url`.
+- Codex dynamic tool calls (`item/tool/call`) are answered with a JSON-RPC "method not supported" error, because the library registers no client-side tools.
+- `turn.completed` reports `sessionCostUsd`, Claude's running total for the session (a resumed session continues from its saved total); subtract consecutive values for per-turn cost. Token totals come from Claude's per-model usage, which includes subagents.
+- Events are not replayed: subscribe before `sendMessage`. Pending approvals and questions are cancelled when the thread's scope closes.
 - `readUsageHistory` opens only `~/.claude/projects/**/*.jsonl` and `~/.codex/sessions/**/rollout-*.jsonl` files modified inside the requested window. Parsing is synchronous CPU work; run it off the request thread for multi-gigabyte histories.
 
 # Prerequisites
@@ -86,19 +92,21 @@ console.log(
 
 # API
 
-| Export                           | Signature                                                                         | Description                                                                                                                                 |
-| :------------------------------- | :-------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
-| `makeClaudeConnector`            | `(options?: ClaudeConnectorOptions) => IAgentConnector`                           | Connector for the `claude` CLI                                                                                                              |
-| `makeCodexConnector`             | `(options?: CodexConnectorOptions) => IAgentConnector`                            | Connector for `codex app-server`                                                                                                            |
-| `IAgentConnector.getStatus`      | `Effect<ProviderStatus>`                                                          | Installation, version, account, and models; never fails                                                                                     |
-| `IAgentConnector.getUsageLimits` | `Effect<UsageLimits, ConnectorError>`                                             | Current rate-limit windows                                                                                                                  |
-| `IAgentConnector.startThread`    | `(options: ThreadOptions) => Effect<IAgentThread, ConnectorError, Scope>`         | Starts or resumes a thread bound to the scope                                                                                               |
-| `IAgentThread.subscribe`         | `Effect<Stream<AgentEvent>, never, Scope>`                                        | Registers a live event subscription                                                                                                         |
-| `IAgentThread.sendMessage`       | `(input: TurnInput) => Effect<string, ConnectorError>`                            | Starts a turn; returns its turn id                                                                                                          |
-| `IAgentThread.respondToApproval` | `(requestId: string, decision: ApprovalDecision) => Effect<void, ConnectorError>` | Answers a pending approval                                                                                                                  |
-| `IAgentThread.interrupt`         | `Effect<void, ConnectorError>`                                                    | Stops the running turn                                                                                                                      |
-| `readUsageHistory`               | `(options: UsageHistoryOptions) => Effect<UsageDay[]>`                            | Daily token totals per provider and model                                                                                                   |
-| `ConnectorError`                 | tagged error                                                                      | `reason` is one of `notInstalled`, `spawnFailed`, `processExited`, `protocol`, `request`, `unknownApproval`, `noActiveTurn`, `threadClosed` |
+| Export                           | Signature                                                                          | Description                                                                                                                                                        |
+| :------------------------------- | :--------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `makeClaudeConnector`            | `(options?: ClaudeConnectorOptions) => IAgentConnector`                            | Connector for the `claude` CLI                                                                                                                                     |
+| `makeCodexConnector`             | `(options?: CodexConnectorOptions) => IAgentConnector`                             | Connector for `codex app-server`                                                                                                                                   |
+| `IAgentConnector.getStatus`      | `Effect<ProviderStatus>`                                                           | Installation, version, account, and models; never fails                                                                                                            |
+| `IAgentConnector.getUsageLimits` | `Effect<UsageLimits, ConnectorError>`                                              | Current rate-limit windows                                                                                                                                         |
+| `IAgentConnector.startThread`    | `(options: ThreadOptions) => Effect<IAgentThread, ConnectorError, Scope>`          | Starts or resumes a thread bound to the scope                                                                                                                      |
+| `IAgentThread.subscribe`         | `Effect<Stream<AgentEvent>, never, Scope>`                                         | Registers a live event subscription                                                                                                                                |
+| `IAgentThread.sendMessage`       | `(input: TurnInput) => Effect<string, ConnectorError>`                             | Starts a turn; returns its turn id                                                                                                                                 |
+| `IAgentThread.respondToApproval` | `(requestId: string, decision: ApprovalDecision) => Effect<void, ConnectorError>`  | Answers a pending approval                                                                                                                                         |
+| `IAgentThread.respondToInput`    | `(requestId: string, response: UserInputResponse) => Effect<void, ConnectorError>` | Answers a question or form with `submit`, `decline`, or `cancel`                                                                                                   |
+| `IAgentThread.steer`             | `(input: TurnInput) => Effect<void, ConnectorError>`                               | Adds input to the running turn                                                                                                                                     |
+| `IAgentThread.interrupt`         | `Effect<void, ConnectorError>`                                                     | Stops the running turn                                                                                                                                             |
+| `readUsageHistory`               | `(options: UsageHistoryOptions) => Effect<UsageDay[]>`                             | Daily token totals per provider and model                                                                                                                          |
+| `ConnectorError`                 | tagged error                                                                       | `reason` is one of `notInstalled`, `spawnFailed`, `processExited`, `protocol`, `request`, `unknownApproval`, `unknownInputRequest`, `noActiveTurn`, `threadClosed` |
 
 # Configuration
 
