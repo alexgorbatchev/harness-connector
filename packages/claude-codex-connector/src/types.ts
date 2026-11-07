@@ -93,7 +93,7 @@ export type ThreadItem =
 
 export type ItemDeltaField = "text" | "output";
 
-export type ApprovalKind = "command" | "fileChange" | "tool";
+export type ApprovalKind = "command" | "fileChange" | "tool" | "permissions";
 
 export type ApprovalDecision = "accept" | "acceptForSession" | "decline" | "cancel";
 
@@ -105,6 +105,49 @@ export type ApprovalRequest = {
   title: string;
   detail: string;
   reason: string | null;
+};
+
+export type UserInputValueType = "string" | "number" | "integer" | "boolean";
+
+export type UserInputOption = {
+  value: string;
+  label: string;
+  description: string | null;
+};
+
+/** One question the agent or an MCP server asks; answers are always submitted as strings. */
+export type UserInputQuestion = {
+  id: string;
+  header: string;
+  question: string;
+  options: UserInputOption[];
+  isMultiSelect: boolean;
+  /** Free-text answers are accepted in addition to (or, with no options, instead of) the options. */
+  allowsOther: boolean;
+  isSecret: boolean;
+  isRequired: boolean;
+  valueType: UserInputValueType;
+};
+
+export type UserInputSource = "agent" | "mcp";
+
+export type UserInputRequest = {
+  requestId: string;
+  turnId: string | null;
+  source: UserInputSource;
+  title: string;
+  message: string | null;
+  /** Set when an MCP server asks the user to open a URL (for example to sign in) instead of filling a form. */
+  url: string | null;
+  questions: UserInputQuestion[];
+};
+
+export type UserInputAction = "submit" | "decline" | "cancel";
+
+export type UserInputResponse = {
+  action: UserInputAction;
+  /** Answers keyed by question id. */
+  answers: Record<string, string[]>;
 };
 
 export type TokenUsage = {
@@ -150,6 +193,8 @@ export type AgentEvent =
   | { type: "item.completed"; turnId: string; item: ThreadItem }
   | { type: "approval.requested"; request: ApprovalRequest }
   | { type: "approval.resolved"; requestId: string; decision: ApprovalDecision }
+  | { type: "input.requested"; request: UserInputRequest }
+  | { type: "input.resolved"; requestId: string; action: UserInputAction }
   | { type: "tokens.updated"; turnId: string | null; usage: TokenUsage }
   | { type: "limits.updated"; limits: UsageLimits }
   | {
@@ -157,7 +202,8 @@ export type AgentEvent =
       turnId: string;
       status: TurnStatus;
       error: string | null;
-      costUsd: number | null;
+      /** Running cost of the whole provider session after this turn; null when the provider does not report cost. */
+      sessionCostUsd: number | null;
     }
   | { type: "error"; message: string; willRetry: boolean }
   | { type: "thread.closed"; reason: string | null };

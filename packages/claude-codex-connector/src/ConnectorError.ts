@@ -9,6 +9,7 @@ export type ConnectorErrorReason =
   | "protocol"
   | "request"
   | "unknownApproval"
+  | "unknownInputRequest"
   | "noActiveTurn"
   | "threadClosed";
 

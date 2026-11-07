@@ -20,6 +20,27 @@ for await (const chunk of Bun.stdin.stream()) {
     newline = buffer.indexOf('\\n');
     if (message.method === 'initialize') send({ id: message.id, result: { userAgent: 'fake' } });
     if (message.method === 'thread/start') send({ id: message.id, result: { thread: { id: threadId }, model: 'fake-model' } });
+    if (message.method === 'turn/start' && message.params.input[0].text === 'questions') {
+      send({ id: message.id, result: { turn: { id: 'turn-q' } } });
+      send({ method: 'turn/started', params: { threadId, turn: { id: 'turn-q', status: 'inProgress' } } });
+      send({ id: 902, method: 'item/tool/requestUserInput', params: { threadId, turnId: 'turn-q', itemId: 'ask-1', isBlocking: true, autoResolutionMs: null, questions: [{ id: 'color', header: 'Color', question: 'Pick a color?', isOther: false, isSecret: false, options: [{ label: 'red', description: 'warm' }, { label: 'blue', description: 'cool' }] }] } });
+      continue;
+    }
+    if (message.id === 902) {
+      send({ method: 'item/completed', params: { threadId, turnId: 'turn-q', item: { type: 'agentMessage', id: 'echo-902', text: JSON.stringify(message.result) } } });
+      send({ id: 903, method: 'mcpServer/elicitation/request', params: { threadId, turnId: 'turn-q', serverName: 'docs', mode: 'form', _meta: null, message: 'Configure search', requestedSchema: { type: 'object', properties: { limit: { type: 'integer', title: 'Limit' }, exact: { type: 'boolean' } }, required: ['limit'] } } });
+      continue;
+    }
+    if (message.id === 903) {
+      send({ method: 'item/completed', params: { threadId, turnId: 'turn-q', item: { type: 'agentMessage', id: 'echo-903', text: JSON.stringify(message.result) } } });
+      send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn-q', status: 'completed', error: null } } });
+      continue;
+    }
+    if (message.method === 'turn/steer') {
+      send({ id: message.id, result: { turnId: message.params.expectedTurnId } });
+      send({ method: 'item/completed', params: { threadId, turnId: message.params.expectedTurnId, item: { type: 'userMessage', id: 'steer-1', content: message.params.input } } });
+      continue;
+    }
     if (message.method === 'turn/start') {
       send({ id: message.id, result: { turn: { id: turnId } } });
       send({ method: 'turn/started', params: { threadId, turn: { id: turnId, status: 'inProgress' } } });

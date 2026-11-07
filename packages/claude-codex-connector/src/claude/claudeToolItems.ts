@@ -97,7 +97,10 @@ export function completeClaudeToolItem(item: ClaudeToolItem, output: string, isE
   }
 }
 
-export function claudeApprovalKind(toolName: string): ApprovalKind {
+/** Approval kinds a Claude tool call can raise; permission grants are Codex-only. */
+export type ClaudeApprovalKind = Exclude<ApprovalKind, "permissions">;
+
+export function claudeApprovalKind(toolName: string): ClaudeApprovalKind {
   if (toolName === "Bash") return "command";
   if (FILE_TOOLS.has(toolName)) return "fileChange";
   return "tool";

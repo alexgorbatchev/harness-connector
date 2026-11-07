@@ -3,6 +3,7 @@ import { Effect, Option, Schema, Stream } from "effect";
 import { ConnectorError } from "../ConnectorError";
 import type { IAgentConnector } from "../IAgentConnector";
 import type { IAgentThread } from "../IAgentThread";
+import { answersToElicitationContent, elicitationSchemaToQuestions } from "../internal/elicitationQuestions";
 import { makeEventHub } from "../internal/eventHub";
 import { readExecutableVersion } from "../internal/readExecutableVersion";
 import type {
@@ -18,6 +19,9 @@ import type {
   TurnInput,
   TurnStatus,
   UsageLimits,
+  UserInputQuestion,
+  UserInputRequest,
+  UserInputResponse,
 } from "../types";
 import type { CodexNotification, CodexRequestId, CodexServerRequest } from "./CodexMethods";
 import { codexPlanLabel, codexRateLimitsToUsageLimits } from "./codexRateLimitsToUsageLimits";
@@ -25,12 +29,14 @@ import {
   CodexAccountResponse,
   CodexCommandApprovalParams,
   CodexDeltaNotification,
+  CodexElicitationParams,
   CodexErrorNotification,
   CodexFileChangeApprovalParams,
   CodexIgnoredResponse,
   CodexInitializeResponse,
   CodexItemNotification,
   CodexModelListResponse,
+  CodexPermissionsApprovalParams,
   CodexPlanNotification,
   CodexRateLimitsResponse,
   CodexRateLimitsUpdatedNotification,
@@ -38,6 +44,8 @@ import {
   CodexTokenUsageNotification,
   CodexTurnNotification,
   CodexTurnStartResponse,
+  CodexTurnSteerResponse,
+  CodexUserInputParams,
 } from "./codexSchemas";
 import { makeCodexRpcClient } from "./makeCodexRpcClient";
 import { mapCodexItem } from "./mapCodexItem";
@@ -66,9 +74,49 @@ type ApprovalFields = {
   reason: string | null;
 };
 
+/** Builds the JSON-RPC result for a decision; command, file, and permission approvals answer differently. */
+type ApprovalResultBuilder = (decision: ApprovalDecision) => unknown;
+
+type InputResultBuilder = (response: UserInputResponse) => unknown;
+
+type UserInputAnswerPayload = Record<string, { answers: string[] }>;
+
 type PendingApproval = {
   rpcId: CodexRequestId;
+  toResult: ApprovalResultBuilder;
 };
+
+type PendingInput = {
+  rpcId: CodexRequestId;
+  toResult: InputResultBuilder;
+};
+
+function decisionResult(decision: ApprovalDecision): unknown {
+  return { decision };
+}
+
+function permissionsResult(permissions: unknown): ApprovalResultBuilder {
+  return (decision) =>
+    decision === "accept" || decision === "acceptForSession"
+      ? { permissions, scope: decision === "acceptForSession" ? "session" : "turn" }
+      : { permissions: {}, scope: "turn" };
+}
+
+/** `request_user_input` answers: one entry per question id, empty when the user declines. */
+function userInputResult(response: UserInputResponse): unknown {
+  const answers: UserInputAnswerPayload = {};
+  if (response.action !== "submit") return { answers };
+  for (const [id, values] of Object.entries(response.answers)) answers[id] = { answers: values };
+  return { answers };
+}
+
+function elicitationResult(questions: readonly UserInputQuestion[]): InputResultBuilder {
+  return (response) => ({
+    action: response.action === "submit" ? "accept" : response.action,
+    content: response.action === "submit" ? answersToElicitationContent(questions, response.answers) : null,
+    _meta: null,
+  });
+}
 
 const EFFORTS: readonly ReasoningEffort[] = ["low", "medium", "high", "xhigh", "max"];
 
@@ -200,6 +248,7 @@ export function makeCodexConnector(options: CodexConnectorOptions = {}): IAgentC
     const threadId = started.thread.id;
     const hub = yield* makeEventHub;
     const approvals = new Map<string, PendingApproval>();
+    const inputs = new Map<string, PendingInput>();
     const planItemsStarted = new Set<string>();
     let activeTurnId: string | null = null;
 
@@ -239,7 +288,7 @@ export function makeCodexConnector(options: CodexConnectorOptions = {}): IAgentC
               turnId: turn.value.turn.id,
               status: toTurnStatus(turn.value.turn.status),
               error: turn.value.turn.error?.message ?? null,
-              costUsd: null,
+              sessionCostUsd: null,
             });
             return;
           }
@@ -313,11 +362,27 @@ export function makeCodexConnector(options: CodexConnectorOptions = {}): IAgentC
         }
       });
 
-    const publishApproval = (request: CodexServerRequest, kind: ApprovalKind, fields: ApprovalFields) =>
+    const publishApproval = (
+      request: CodexServerRequest,
+      kind: ApprovalKind,
+      fields: ApprovalFields,
+      toResult: PendingApproval["toResult"],
+    ) =>
       Effect.gen(function* () {
         const requestId = `codex:${String(request.id)}`;
-        approvals.set(requestId, { rpcId: request.id });
+        approvals.set(requestId, { rpcId: request.id, toResult });
         yield* hub.publish({ type: "approval.requested", request: { requestId, kind, ...fields } });
+      });
+
+    const publishInput = (
+      request: CodexServerRequest,
+      fields: Omit<UserInputRequest, "requestId">,
+      toResult: PendingInput["toResult"],
+    ) =>
+      Effect.gen(function* () {
+        const requestId = `codex:${String(request.id)}`;
+        inputs.set(requestId, { rpcId: request.id, toResult });
+        yield* hub.publish({ type: "input.requested", request: { requestId, ...fields } });
       });
 
     const handleServerRequest = (request: CodexServerRequest): Effect.Effect<void, ConnectorError> =>
@@ -325,26 +390,106 @@ export function makeCodexConnector(options: CodexConnectorOptions = {}): IAgentC
         if (request.method === "item/commandExecution/requestApproval") {
           const params = decodeParams(CodexCommandApprovalParams, request.params);
           if (Option.isSome(params) && params.value.threadId === threadId) {
-            yield* publishApproval(request, "command", {
-              turnId: params.value.turnId,
-              itemId: params.value.itemId,
-              title: "Run command",
-              detail: params.value.command ?? "",
-              reason: params.value.reason ?? null,
-            });
+            yield* publishApproval(
+              request,
+              "command",
+              {
+                turnId: params.value.turnId,
+                itemId: params.value.itemId,
+                title: "Run command",
+                detail: params.value.command ?? "",
+                reason: params.value.reason ?? null,
+              },
+              decisionResult,
+            );
             return;
           }
         }
         if (request.method === "item/fileChange/requestApproval") {
           const params = decodeParams(CodexFileChangeApprovalParams, request.params);
           if (Option.isSome(params) && params.value.threadId === threadId) {
-            yield* publishApproval(request, "fileChange", {
-              turnId: params.value.turnId,
-              itemId: params.value.itemId,
-              title: "Apply file changes",
-              detail: params.value.grantRoot ? `Write access to ${params.value.grantRoot}` : "",
-              reason: params.value.reason ?? null,
-            });
+            yield* publishApproval(
+              request,
+              "fileChange",
+              {
+                turnId: params.value.turnId,
+                itemId: params.value.itemId,
+                title: "Apply file changes",
+                detail: params.value.grantRoot ? `Write access to ${params.value.grantRoot}` : "",
+                reason: params.value.reason ?? null,
+              },
+              decisionResult,
+            );
+            return;
+          }
+        }
+        if (request.method === "item/permissions/requestApproval") {
+          const params = decodeParams(CodexPermissionsApprovalParams, request.params);
+          if (Option.isSome(params) && params.value.threadId === threadId) {
+            yield* publishApproval(
+              request,
+              "permissions",
+              {
+                turnId: params.value.turnId,
+                itemId: params.value.itemId,
+                title: "Grant additional permissions",
+                detail: JSON.stringify(params.value.permissions, null, 2),
+                reason: params.value.reason,
+              },
+              permissionsResult(params.value.permissions),
+            );
+            return;
+          }
+        }
+        if (request.method === "item/tool/requestUserInput") {
+          const params = decodeParams(CodexUserInputParams, request.params);
+          if (Option.isSome(params) && params.value.threadId === threadId) {
+            const questions: UserInputQuestion[] = params.value.questions.map((question) => ({
+              id: question.id,
+              header: question.header,
+              question: question.question,
+              options: (question.options ?? []).map((option) => ({
+                value: option.label,
+                label: option.label,
+                description: option.description,
+              })),
+              isMultiSelect: false,
+              allowsOther: question.isOther || (question.options ?? []).length === 0,
+              isSecret: question.isSecret,
+              isRequired: true,
+              valueType: "string",
+            }));
+            yield* publishInput(
+              request,
+              {
+                turnId: params.value.turnId,
+                source: "agent",
+                title: "Codex has a question",
+                message: null,
+                url: null,
+                questions,
+              },
+              userInputResult,
+            );
+            return;
+          }
+        }
+        if (request.method === "mcpServer/elicitation/request") {
+          const params = decodeParams(CodexElicitationParams, request.params);
+          if (Option.isSome(params) && params.value.threadId === threadId) {
+            const questions = elicitationSchemaToQuestions(params.value.requestedSchema);
+            yield* publishInput(
+              request,
+              {
+                turnId: params.value.turnId,
+                source: "mcp",
+                title: `${params.value.serverName} needs input`,
+                message: params.value.message,
+                url: params.value.mode === "url" ? (params.value.url ?? null) : null,
+                questions,
+              },
+              elicitationResult(questions),
+            );
             return;
           }
         }
@@ -374,14 +519,29 @@ export function makeCodexConnector(options: CodexConnectorOptions = {}): IAgentC
           },
           CodexTurnStartResponse,
         )
-        .pipe(Effect.map((response) => response.turn.id));
+        .pipe(
+          // The response can arrive before `turn/started`; steer and interrupt need the id either way.
+          Effect.map((response) => {
+            activeTurnId = response.turn.id;
+            return response.turn.id;
+          }),
+        );
+
+    const noActiveTurn = () =>
+      new ConnectorError({ provider: "codex", reason: "noActiveTurn", message: "No turn is running." });
+
+    const steer = (input: TurnInput) =>
+      Effect.gen(function* () {
+        if (!activeTurnId) return yield* Effect.fail(noActiveTurn());
+        yield* client.request(
+          "turn/steer",
+          { threadId, expectedTurnId: activeTurnId, input: [{ type: "text", text: input.text, text_elements: [] }] },
+          CodexTurnSteerResponse,
+        );
+      });
 
     const interrupt = Effect.gen(function* () {
-      if (!activeTurnId) {
-        return yield* Effect.fail(
-          new ConnectorError({ provider: "codex", reason: "noActiveTurn", message: "No turn is running." }),
-        );
-      }
+      if (!activeTurnId) return yield* Effect.fail(noActiveTurn());
       yield* client.request("turn/interrupt", { threadId, turnId: activeTurnId }, CodexIgnoredResponse);
     });
 
@@ -398,8 +558,25 @@ export function makeCodexConnector(options: CodexConnectorOptions = {}): IAgentC
           );
         }
         approvals.delete(requestId);
-        yield* client.respond(pending.rpcId, { decision });
+        yield* client.respond(pending.rpcId, pending.toResult(decision));
         yield* hub.publish({ type: "approval.resolved", requestId, decision });
+      });
+
+    const respondToInput = (requestId: string, response: UserInputResponse) =>
+      Effect.gen(function* () {
+        const pending = inputs.get(requestId);
+        if (!pending) {
+          return yield* Effect.fail(
+            new ConnectorError({
+              provider: "codex",
+              reason: "unknownInputRequest",
+              message: `No pending input request ${requestId}.`,
+            }),
+          );
+        }
+        inputs.delete(requestId);
+        yield* client.respond(pending.rpcId, pending.toResult(response));
+        yield* hub.publish({ type: "input.resolved", requestId, action: response.action });
       });
 
     const thread: IAgentThread = {
@@ -408,8 +585,10 @@ export function makeCodexConnector(options: CodexConnectorOptions = {}): IAgentC
       model: started.model,
       subscribe: hub.subscribe,
       sendMessage,
+      steer,
       interrupt,
       respondToApproval,
+      respondToInput,
     };
     return thread;
   });

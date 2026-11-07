@@ -1,6 +1,8 @@
 import {
   query,
   type CanUseTool,
+  type ModelUsage,
+  type OnElicitation,
   type Options,
   type PermissionMode as ClaudePermissionMode,
   type PermissionResult,
@@ -14,6 +16,7 @@ import { ConnectorError } from "../ConnectorError";
 import type { IAgentConnector } from "../IAgentConnector";
 import type { IAgentThread } from "../IAgentThread";
 import { childEnvironment } from "../internal/childEnvironment";
+import { answersToElicitationContent, elicitationSchemaToQuestions } from "../internal/elicitationQuestions";
 import { makeEventHub } from "../internal/eventHub";
 import { readExecutableVersion } from "../internal/readExecutableVersion";
 import type {
@@ -28,7 +31,10 @@ import type {
   TokenUsage,
   TurnInput,
   UsageLimits,
+  UserInputRequest,
+  UserInputResponse,
 } from "../types";
+import { askUserQuestionAnswers, askUserQuestionQuestions } from "./askUserQuestion";
 import {
   claudeApprovalDetail,
   claudeApprovalKind,
@@ -59,6 +65,13 @@ type PendingApproval = ApprovalPayload & {
 
 type ProbeUse<A> = (session: Query) => Promise<A>;
 
+type PendingInput = {
+  deferred: Deferred.Deferred<UserInputResponse>;
+};
+
+type UsagePicker = (usage: ModelUsage) => number;
+
+const CANCELLED_INPUT: UserInputResponse = { action: "cancel", answers: {} };
 const PROBE_TIMEOUT = "20 seconds";
 const EFFORTS: readonly ReasoningEffort[] = ["low", "medium", "high", "xhigh", "max"];
 
@@ -193,6 +206,31 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
     };
   });
 
+  /** Sums cumulative per-model usage; `modelUsage` covers subagents and auxiliary calls that `usage` omits. */
+  const sessionTokens = (
+    modelUsage: Record<string, ModelUsage>,
+    contextTokens: number,
+    activeModel: string | null,
+  ): TokenUsage => {
+    const models = Object.entries(modelUsage);
+    const sum = (pick: UsagePicker) => models.reduce((total, [, usage]) => total + pick(usage), 0);
+    const inputTokens = sum((usage) => usage.inputTokens);
+    const cachedInputTokens = sum((usage) => usage.cacheReadInputTokens);
+    const cacheWriteInputTokens = sum((usage) => usage.cacheCreationInputTokens);
+    const outputTokens = sum((usage) => usage.outputTokens);
+    const activeWindow = activeModel ? modelUsage[activeModel]?.contextWindow : undefined;
+    return {
+      inputTokens,
+      cachedInputTokens,
+      cacheWriteInputTokens,
+      outputTokens,
+      reasoningOutputTokens: sum((usage) => usage.thinkingTokens ?? 0),
+      totalTokens: inputTokens + cachedInputTokens + cacheWriteInputTokens + outputTokens,
+      contextTokens,
+      contextWindow: activeWindow ?? (Math.max(0, ...models.map(([, usage]) => usage.contextWindow)) || null),
+    };
+  };
+
   const startThread = Effect.fn("claude.startThread")(function* (threadOptions: ThreadOptions) {
     const executablePath = resolveExecutable();
     if (!executablePath) return yield* Effect.fail(notInstalled());
@@ -203,16 +241,9 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
     const toolItems = new Map<string, ClaudeToolItem>();
     const blockCounters = new Map<string, number>();
     const turns: string[] = [];
-    const totals: TokenUsage = {
-      inputTokens: 0,
-      cachedInputTokens: 0,
-      cacheWriteInputTokens: 0,
-      outputTokens: 0,
-      reasoningOutputTokens: 0,
-      totalTokens: 0,
-      contextTokens: 0,
-      contextWindow: null,
-    };
+    const inputs = new Map<string, PendingInput>();
+    let contextTokens = 0;
+    let pendingSteers = 0;
     const threadId = threadOptions.resumeThreadId ?? crypto.randomUUID();
     let model: string | null = threadOptions.model ?? null;
     let limits: UsageLimits | null = null;
@@ -223,7 +254,66 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
     const currentTurn = (): string => turns[0] ?? "turn:unknown";
     const runPublish = (event: AgentEvent): Promise<void> => Effect.runPromise(hub.publish(event));
 
+    /** Publishes an input request and waits for the answer, or `cancel` when the CLI aborts the request. */
+    const awaitInput = async (request: UserInputRequest, signal: AbortSignal): Promise<UserInputResponse> => {
+      const deferred = Effect.runSync(Deferred.make<UserInputResponse>());
+      inputs.set(request.requestId, { deferred });
+      await runPublish({ type: "input.requested", request });
+      const onAbort = () => Effect.runFork(Deferred.succeed(deferred, CANCELLED_INPUT));
+      signal.addEventListener("abort", onAbort, { once: true });
+      const response = await Effect.runPromise(Deferred.await(deferred));
+      signal.removeEventListener("abort", onAbort);
+      inputs.delete(request.requestId);
+      await runPublish({ type: "input.resolved", requestId: request.requestId, action: response.action });
+      return response;
+    };
+
+    const askUserQuestion = async (
+      toolInput: Record<string, unknown>,
+      context: Parameters<CanUseTool>[2],
+    ): Promise<PermissionResult> => {
+      const questions = askUserQuestionQuestions(toolInput);
+      const response = await awaitInput(
+        {
+          requestId: `claude:${context.requestId}`,
+          turnId: currentTurn(),
+          source: "agent",
+          title: "Claude has a question",
+          message: null,
+          url: null,
+          questions,
+        },
+        context.signal,
+      );
+      if (response.action === "cancel")
+        return { behavior: "deny", message: "The user cancelled this turn.", interrupt: true };
+      if (response.action === "decline") return { behavior: "deny", message: "The user declined to answer." };
+      return {
+        behavior: "allow",
+        updatedInput: { ...toolInput, answers: askUserQuestionAnswers(questions, response) },
+      };
+    };
+
+    const onElicitation: OnElicitation = async (request, context) => {
+      const questions = elicitationSchemaToQuestions(request.requestedSchema);
+      const response = await awaitInput(
+        {
+          requestId: `claude:elicitation:${request.elicitationId ?? crypto.randomUUID()}`,
+          turnId: turns[0] ?? null,
+          source: "mcp",
+          title: request.title ?? `${request.displayName ?? request.serverName} needs input`,
+          message: request.message,
+          url: request.mode === "url" ? (request.url ?? null) : null,
+          questions,
+        },
+        context.signal,
+      );
+      if (response.action !== "submit") return { action: response.action };
+      return { action: "accept", content: answersToElicitationContent(questions, response.answers) };
+    };
+
     const canUseTool: CanUseTool = async (toolName, toolInput, context) => {
+      if (toolName === "AskUserQuestion") return askUserQuestion(toolInput, context);
       const requestId = `claude:${context.requestId}`;
       const deferred = Effect.runSync(Deferred.make<ApprovalDecision>());
       approvals.set(requestId, { deferred, input: toolInput, suggestions: context.suggestions });
@@ -253,6 +343,7 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
       (controller) =>
         Effect.gen(function* () {
           for (const pending of approvals.values()) yield* Deferred.succeed(pending.deferred, "cancel");
+          for (const pending of inputs.values()) yield* Deferred.succeed(pending.deferred, CANCELLED_INPUT);
           controller.abort();
           yield* Queue.shutdown(input);
         }),
@@ -267,6 +358,7 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
       permissionMode: toClaudePermissionMode(threadOptions.permissionMode),
       allowDangerouslySkipPermissions: threadOptions.permissionMode === "fullAccess",
       canUseTool,
+      onElicitation,
       systemPrompt: {
         type: "preset",
         preset: "claude_code",
@@ -285,8 +377,26 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
       return `${messageId}:${index}`;
     };
 
+    /**
+     * Claude Code starts turns on its own, for example when a background task finishes; output that arrives
+     * with no turn open belongs to a new agent-initiated turn.
+     */
+    const ensureTurn = (message: SDKMessage): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        const isTurnOutput =
+          message.type === "stream_event" ||
+          message.type === "assistant" ||
+          message.type === "result" ||
+          (message.type === "user" && typeof message.message.content !== "string");
+        if (!isTurnOutput || turns.length > 0) return;
+        const turnId = `turn:${crypto.randomUUID()}`;
+        turns.push(turnId);
+        yield* hub.publish({ type: "turn.started", turnId });
+      });
+
     const handleMessage = (message: SDKMessage): Effect.Effect<void> =>
       Effect.gen(function* () {
+        yield* ensureTurn(message);
         const turnId = currentTurn();
         switch (message.type) {
           case "system": {
@@ -332,7 +442,7 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
           case "assistant": {
             if (message.parent_tool_use_id !== null) return;
             const usage = message.message.usage;
-            totals.contextTokens =
+            contextTokens =
               usage.input_tokens +
               (usage.cache_read_input_tokens ?? 0) +
               (usage.cache_creation_input_tokens ?? 0) +
@@ -386,16 +496,30 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
             return;
           }
           case "result": {
-            const usage = message.usage;
-            totals.inputTokens += usage.input_tokens;
-            totals.cachedInputTokens += usage.cache_read_input_tokens;
-            totals.cacheWriteInputTokens += usage.cache_creation_input_tokens;
-            totals.outputTokens += usage.output_tokens;
-            totals.totalTokens =
-              totals.inputTokens + totals.cachedInputTokens + totals.cacheWriteInputTokens + totals.outputTokens;
-            const contextWindow = Object.values(message.modelUsage)[0]?.contextWindow;
-            if (typeof contextWindow === "number") totals.contextWindow = contextWindow;
-            yield* hub.publish({ type: "tokens.updated", turnId, usage: { ...totals } });
+            yield* hub.publish({
+              type: "tokens.updated",
+              turnId,
+              usage: sessionTokens(message.modelUsage, contextTokens, model),
+            });
+            // A `priority: "now"` steer cuts the running segment short and the turn continues with the new input;
+            // a steer that arrives as the turn ends runs as one more queued segment of the same turn.
+            const isSteerAbort =
+              pendingSteers > 0 &&
+              !interruptRequested &&
+              (message.terminal_reason === "aborted_streaming" || message.terminal_reason === "aborted_tools");
+            const isSteerQueued =
+              pendingSteers > 0 && !interruptRequested && turns.length === 1 && (message.queued_turn_count ?? 0) > 0;
+            if (isSteerAbort || isSteerQueued) {
+              pendingSteers -= 1;
+              if (isSteerAbort) {
+                for (const [id, item] of toolItems) {
+                  yield* hub.publish({ type: "item.completed", turnId, item: completeClaudeToolItem(item, "", true) });
+                  toolItems.delete(id);
+                }
+              }
+              return;
+            }
+            pendingSteers = 0;
             for (const [id, item] of toolItems) {
               yield* hub.publish({ type: "item.completed", turnId, item: completeClaudeToolItem(item, "", true) });
               toolItems.delete(id);
@@ -406,7 +530,7 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
               turnId,
               status: isSuccess ? "completed" : interruptRequested ? "interrupted" : "failed",
               error: isSuccess ? null : message.errors.join("\n") || message.subtype,
-              costUsd: message.total_cost_usd,
+              sessionCostUsd: message.total_cost_usd,
             });
             interruptRequested = false;
             turns.shift();
@@ -450,6 +574,25 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
         return turnId;
       });
 
+    const steer = (turnInput: TurnInput): Effect.Effect<void, ConnectorError> =>
+      Effect.gen(function* () {
+        const turnId = turns[0];
+        if (!turnId) {
+          return yield* Effect.fail(
+            new ConnectorError({ provider: "claude", reason: "noActiveTurn", message: "No turn is running." }),
+          );
+        }
+        pendingSteers += 1;
+        const item: ThreadItem = { kind: "userMessage", id: `user:steer:${crypto.randomUUID()}`, text: turnInput.text };
+        yield* hub.publish({ type: "item.completed", turnId, item });
+        yield* Queue.offer(input, {
+          type: "user",
+          message: { role: "user", content: turnInput.text },
+          parent_tool_use_id: null,
+          priority: "now",
+        });
+      });
+
     const interrupt = Effect.tryPromise({
       try: async () => {
         interruptRequested = true;
@@ -473,6 +616,21 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
         yield* Deferred.succeed(pending.deferred, decision);
       });
 
+    const respondToInput = (requestId: string, response: UserInputResponse): Effect.Effect<void, ConnectorError> =>
+      Effect.gen(function* () {
+        const pending = inputs.get(requestId);
+        if (!pending) {
+          return yield* Effect.fail(
+            new ConnectorError({
+              provider: "claude",
+              reason: "unknownInputRequest",
+              message: `No pending input request ${requestId}.`,
+            }),
+          );
+        }
+        yield* Deferred.succeed(pending.deferred, response);
+      });
+
     const thread: IAgentThread = {
       provider: "claude",
       threadId,
@@ -481,8 +639,10 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
       },
       subscribe: hub.subscribe,
       sendMessage,
+      steer,
       interrupt,
       respondToApproval,
+      respondToInput,
     };
     return thread;
   });

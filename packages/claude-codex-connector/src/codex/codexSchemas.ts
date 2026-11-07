@@ -159,3 +159,40 @@ export const CodexFileChangeApprovalParams = Schema.Struct({
   reason: Schema.optional(NullableString),
   grantRoot: Schema.optional(NullableString),
 });
+
+export const CodexUserInputParams = Schema.Struct({
+  threadId: Schema.String,
+  turnId: Schema.String,
+  itemId: Schema.String,
+  questions: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      header: Schema.String,
+      question: Schema.String,
+      isOther: Schema.Boolean,
+      isSecret: Schema.Boolean,
+      options: Schema.NullOr(Schema.Array(Schema.Struct({ label: Schema.String, description: Schema.String }))),
+    }),
+  ),
+});
+
+export const CodexElicitationParams = Schema.Struct({
+  threadId: Schema.String,
+  turnId: Schema.NullOr(Schema.String),
+  serverName: Schema.String,
+  mode: Schema.String,
+  message: Schema.String,
+  requestedSchema: Schema.optional(Schema.Unknown),
+  url: Schema.optional(Schema.String),
+});
+
+export const CodexPermissionsApprovalParams = Schema.Struct({
+  threadId: Schema.String,
+  turnId: Schema.String,
+  itemId: Schema.String,
+  cwd: Schema.String,
+  reason: Schema.NullOr(Schema.String),
+  permissions: Schema.Unknown,
+});
+
+export const CodexTurnSteerResponse = Schema.Struct({ turnId: Schema.String });
