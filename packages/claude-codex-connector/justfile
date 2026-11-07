@@ -1,0 +1,20 @@
+set dotenv-load := false
+
+default:
+    @just --list
+
+typecheck:
+    bun run tsc --noEmit -p tsconfig.json
+
+unused:
+    bun run --bun ts-unused check tsconfig.json
+
+test:
+    bun test
+
+check: typecheck unused test
+
+# Regenerate the Codex app-server protocol types from the installed codex CLI
+codex-protocol:
+    rm -rf src/codex/protocol
+    codex app-server generate-ts --out src/codex/protocol
