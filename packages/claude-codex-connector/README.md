@@ -29,7 +29,7 @@
 - `getStatus` and Claude's `getUsageLimits` start a short-lived session that sends no prompt, so probing costs no tokens. Claude limits come from the SDK's `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET` call and may break when the SDK changes it.
 - Steering a Claude turn sends the message with `priority: "now"`: Claude Code cuts off the reply or tool call in flight and continues the same turn with the new input, so an interrupted command may be re-run. Codex steers through `turn/steer` without cancelling running commands.
 - Claude Code starts turns by itself, for example when a background task finishes; those arrive as a `turn.started` the caller did not request.
-- MCP elicitation forms map each field to a question: enums become options, booleans become Yes/No, and submitted answers are converted back to numbers, booleans, or arrays. URL-mode elicitations carry the URL to open in `request.url`.
+- MCP elicitation forms map each field to a question: enums become options, booleans become Yes/No, and submitted answers are converted back to numbers, booleans, or arrays. URL-mode elicitations carry the URL to open in `request.url`: submitting means the user consented and the app opened the page, the agent receives `accept` immediately, and `input.completed` follows only when the MCP server reports completion (Claude forwards it; Codex forwards it through its MCP event stream when the server sends one).
 - Codex dynamic tool calls (`item/tool/call`) are answered with a JSON-RPC "method not supported" error, because the library registers no client-side tools.
 - `turn.completed` reports `sessionCostUsd`, Claude's running total for the session (a resumed session continues from its saved total); subtract consecutive values for per-turn cost. Token totals come from Claude's per-model usage, which includes subagents.
 - Events are not replayed: subscribe before `sendMessage`. Pending approvals and questions are cancelled when the thread's scope closes.
@@ -110,12 +110,13 @@ console.log(
 
 # Configuration
 
-| Option                         | Type                                  | Default                            | Description                                                 |
-| :----------------------------- | :------------------------------------ | :--------------------------------- | :---------------------------------------------------------- |
-| `executablePath`               | `string`                              | `claude` / `codex` on `PATH`       | CLI binary to run                                           |
-| `env`                          | `Record<string, string \| undefined>` | none                               | Extra environment for the CLI process                       |
-| `appendSystemPrompt`           | `string`                              | none                               | Claude only: text appended to the Claude Code system prompt |
-| `clientName` / `clientVersion` | `string`                              | `claude_codex_connector` / `0.1.0` | Codex only: client identity sent in `initialize`            |
+| Option                         | Type                                  | Default                            | Description                                                         |
+| :----------------------------- | :------------------------------------ | :--------------------------------- | :------------------------------------------------------------------ |
+| `executablePath`               | `string`                              | `claude` / `codex` on `PATH`       | CLI binary to run                                                   |
+| `env`                          | `Record<string, string \| undefined>` | none                               | Extra environment for the CLI process                               |
+| `appendSystemPrompt`           | `string`                              | none                               | Claude only: text appended to the Claude Code system prompt         |
+| `query`                        | `ClaudeQuery`                         | Agent SDK `query`                  | Claude only: starts the session; inject a scripted session in tests |
+| `clientName` / `clientVersion` | `string`                              | `claude_codex_connector` / `0.1.0` | Codex only: client identity sent in `initialize`                    |
 
 `ThreadOptions` takes `cwd`, `permissionMode` (`ask`, `acceptEdits`, `fullAccess`), and optional `model`, `effort`, and `resumeThreadId`.
 
