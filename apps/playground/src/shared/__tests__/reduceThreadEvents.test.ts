@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import type { AgentEvent } from "claude-codex-connector";
+import type { AgentEvent, UserInputRequest } from "claude-codex-connector";
 
 import { reduceThreadEvents } from "../reduceThreadEvents";
 import type { StoredEvent } from "../types";
@@ -82,5 +82,35 @@ describe("reduceThreadEvents", () => {
 
     expect([view.turns["t1"]?.costUsd, view.turns["t2"]?.costUsd, view.sessionCostUsd]).toEqual([0.1, 0.15, 0.25]);
     expect(view.inputs).toEqual([]);
+  });
+
+  it("tracks a consented URL request until the server reports completion", () => {
+    const request: UserInputRequest = {
+      requestId: "u",
+      turnId: "t1",
+      source: "mcp",
+      title: "docs needs input",
+      message: null,
+      url: "https://docs.example.com/connect",
+      questions: [],
+    };
+    const waiting = reduceThreadEvents(
+      stored([
+        { type: "input.requested", request },
+        { type: "input.resolved", requestId: "u", action: "submit" },
+      ]),
+    );
+    const finished = reduceThreadEvents(
+      stored([
+        { type: "input.requested", request },
+        { type: "input.resolved", requestId: "u", action: "submit" },
+        { type: "input.completed", requestId: "u" },
+      ]),
+    );
+
+    expect(waiting.urlWaits).toEqual([
+      { requestId: "u", title: "docs needs input", url: "https://docs.example.com/connect" },
+    ]);
+    expect(finished.urlWaits).toEqual([]);
   });
 });

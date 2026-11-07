@@ -110,11 +110,19 @@ export type TurnSummary = {
   completedAt: number | null;
 };
 
+/** A URL interaction the user consented to that has not reported completion. */
+export type UrlWait = {
+  requestId: string;
+  title: string;
+  url: string;
+};
+
 export type ThreadView = {
   entries: TimelineEntry[];
   turns: Record<string, TurnSummary>;
   approvals: ApprovalRequest[];
   inputs: UserInputRequest[];
+  urlWaits: UrlWait[];
   sessionCostUsd: number | null;
   tokens: TokenUsage | null;
   limits: UsageLimits | null;

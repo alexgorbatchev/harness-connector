@@ -1,9 +1,10 @@
-import { ExternalLink, MessageCircleQuestion } from "lucide-react";
+import { AlertTriangle, ExternalLink, MessageCircleQuestion } from "lucide-react";
 import { useState } from "react";
 
 import type { UserInputQuestion, UserInputRequest, UserInputResponse } from "claude-codex-connector";
 
 import { cn } from "../lib/cn";
+import { describeConsentUrl } from "../lib/describeConsentUrl";
 import { Icon } from "./Icon";
 
 type InputRequestPanelProps = {
@@ -19,14 +20,6 @@ type QuestionFieldProps = {
   onToggle: (value: string) => void;
   onOtherChange: (value: string) => void;
 };
-
-function linkLabel(url: string): string {
-  try {
-    return `Open ${new URL(url).host}`;
-  } catch {
-    return "Open link";
-  }
-}
 
 function QuestionField({ question, selected, other, onToggle, onOtherChange }: QuestionFieldProps) {
   const inputType = question.isSecret ? "password" : question.valueType === "string" ? "text" : "number";
@@ -98,6 +91,15 @@ export function InputRequestPanel({ request, remaining, onRespond }: InputReques
       return { ...current, [question.id]: next };
     });
 
+  const consentUrl = request.url ? describeConsentUrl(request.url) : null;
+
+  const openAndConsent = () => {
+    if (!request.url) return;
+    // MCP URL mode: accepting records consent; the page opens in a separate browsing context.
+    window.open(request.url, "_blank", "noopener,noreferrer");
+    onRespond({ action: "submit", answers: {} });
+  };
+
   const submit = () =>
     onRespond({
       action: "submit",
@@ -117,15 +119,32 @@ export function InputRequestPanel({ request, remaining, onRespond }: InputReques
       </header>
       {request.message ? <p className="text-[13px] text-foreground/90">{request.message}</p> : null}
       {request.url ? (
-        <a
-          href={request.url}
-          target="_blank"
-          rel="noreferrer"
-          className="flex w-fit items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1.5 text-[13px] hover:bg-muted"
-        >
-          <Icon icon={ExternalLink} size="sm" />
-          {linkLabel(request.url)}
-        </a>
+        <div data-testid="InputRequestPanel--url" className="flex flex-col gap-1.5">
+          <span className="text-[11px] text-muted-foreground">The server asks you to open this page:</span>
+          <code className="rounded-md border border-border bg-card px-2.5 py-1.5 font-mono text-[12px] break-all text-muted-foreground">
+            {consentUrl ? (
+              <>
+                {consentUrl.prefix}
+                <strong className="font-semibold text-foreground">{consentUrl.host}</strong>
+                {consentUrl.rest}
+              </>
+            ) : (
+              request.url
+            )}
+          </code>
+          {consentUrl === null ? (
+            <span className="flex items-center gap-1.5 text-[12px] text-danger">
+              <Icon icon={AlertTriangle} size="sm" />
+              This is not a web link and cannot be opened.
+            </span>
+          ) : null}
+          {consentUrl?.warnings.map((warning) => (
+            <span key={warning} className="flex items-center gap-1.5 text-[12px] text-warning">
+              <Icon icon={AlertTriangle} size="sm" />
+              {warning}
+            </span>
+          ))}
+        </div>
       ) : null}
       {request.questions.map((question) => (
         <QuestionField
@@ -138,14 +157,26 @@ export function InputRequestPanel({ request, remaining, onRespond }: InputReques
         />
       ))}
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          disabled={!isComplete}
-          onClick={submit}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-40"
-        >
-          {request.url && request.questions.length === 0 ? "Done" : "Submit"}
-        </button>
+        {request.url ? (
+          <button
+            type="button"
+            disabled={consentUrl === null}
+            onClick={openAndConsent}
+            className="flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-40"
+          >
+            <Icon icon={ExternalLink} size="sm" />
+            Open {consentUrl?.host ?? "link"}
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={!isComplete}
+            onClick={submit}
+            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-40"
+          >
+            Submit
+          </button>
+        )}
         <button
           type="button"
           onClick={() => onRespond({ action: "decline", answers: {} })}

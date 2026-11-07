@@ -7,6 +7,7 @@ export const EMPTY_THREAD_VIEW: ThreadView = {
   turns: {},
   approvals: [],
   inputs: [],
+  urlWaits: [],
   sessionCostUsd: null,
   tokens: null,
   limits: null,
@@ -72,8 +73,18 @@ export function reduceThreadEvent(view: ThreadView, stored: StoredEvent): Thread
       return { ...next, approvals: [...next.approvals, event.request] };
     case "input.requested":
       return { ...next, inputs: [...next.inputs, event.request] };
-    case "input.resolved":
-      return { ...next, inputs: next.inputs.filter((request) => request.requestId !== event.requestId) };
+    case "input.resolved": {
+      const request = next.inputs.find((candidate) => candidate.requestId === event.requestId);
+      const inputs = next.inputs.filter((candidate) => candidate.requestId !== event.requestId);
+      if (!request?.url || event.action !== "submit") return { ...next, inputs };
+      return {
+        ...next,
+        inputs,
+        urlWaits: [...next.urlWaits, { requestId: request.requestId, title: request.title, url: request.url }],
+      };
+    }
+    case "input.completed":
+      return { ...next, urlWaits: next.urlWaits.filter((wait) => wait.requestId !== event.requestId) };
     case "approval.resolved":
       return { ...next, approvals: next.approvals.filter((request) => request.requestId !== event.requestId) };
     case "tokens.updated":

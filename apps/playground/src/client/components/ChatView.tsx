@@ -1,5 +1,5 @@
 import { Folder, Loader2 } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import type { ModelOption } from "claude-codex-connector";
 
@@ -9,6 +9,7 @@ import { useStickToBottom } from "../hooks/useStickToBottom";
 import { formatCost, shortenPath } from "../lib/formatUtils";
 import { ApprovalPanel } from "./ApprovalPanel";
 import { InputRequestPanel } from "./InputRequestPanel";
+import { UrlWaitBanner } from "./UrlWaitBanner";
 import { Composer } from "./Composer";
 import { ProviderBadge } from "./ProviderBadge";
 import { Timeline } from "./Timeline";
@@ -30,6 +31,8 @@ export function ChatView({ thread, view, models, homeDirectory, now }: ChatViewP
   }, [store, thread.id]);
   const approval = view?.approvals[0];
   const inputRequest = view?.inputs[0];
+  const [dismissedWaits, setDismissedWaits] = useState<string[]>([]);
+  const urlWaits = (view?.urlWaits ?? []).filter((wait) => !dismissedWaits.includes(wait.requestId));
   const isRunning = view?.isRunning ?? thread.isRunning;
 
   return (
@@ -61,6 +64,13 @@ export function ChatView({ thread, view, models, homeDirectory, now }: ChatViewP
       </div>
       <footer className="shrink-0 px-6 pb-5">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
+          {urlWaits.map((wait) => (
+            <UrlWaitBanner
+              key={wait.requestId}
+              wait={wait}
+              onDismiss={() => setDismissedWaits((current) => [...current, wait.requestId])}
+            />
+          ))}
           {inputRequest ? (
             <InputRequestPanel
               key={inputRequest.requestId}
