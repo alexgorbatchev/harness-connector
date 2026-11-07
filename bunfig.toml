@@ -1,0 +1,4 @@
+# Bun.serve HTML routes (the playground client) bundle through these plugins.
+[serve.static]
+plugins = ["bun-plugin-tailwind", "./apps/playground/src/server/reactCompilerPlugin.ts"]
+env = "disable"

@@ -1,0 +1,19 @@
+{
+  "name": "claude-codex-connector-workspace",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "devDependencies": {
+    "@alexgorbatchev/typescript-ai-policy": "^15.0.0",
+    "@types/bun": "^1.4.4",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "bun-plugin-tailwind": "0.1.2",
+    "oxfmt": "^0.77.0",
+    "oxlint": "^1.92.0",
+    "ts-unused": "^4.0.0",
+    "typescript": "^6.0.3"
+  }
+}
