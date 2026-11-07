@@ -36,6 +36,18 @@ for await (const chunk of Bun.stdin.stream()) {
       send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn-q', status: 'completed', error: null } } });
       continue;
     }
+    if (message.method === 'turn/start' && message.params.input[0].text === 'url') {
+      send({ id: message.id, result: { turn: { id: 'turn-u' } } });
+      send({ method: 'turn/started', params: { threadId, turn: { id: 'turn-u', status: 'inProgress' } } });
+      send({ id: 904, method: 'mcpServer/elicitation/request', params: { threadId, turnId: 'turn-u', serverName: 'docs', mode: 'url', _meta: null, message: 'Sign in to Docs', url: 'https://docs.example.com/connect', elicitationId: 'el-9' } });
+      continue;
+    }
+    if (message.id === 904) {
+      send({ method: 'item/completed', params: { threadId, turnId: 'turn-u', item: { type: 'agentMessage', id: 'echo-904', text: JSON.stringify(message.result) } } });
+      send({ method: 'mcpServer/event/stream/notification', params: { subscriptionId: 's', notification: { method: 'notifications/elicitation/complete', params: { elicitationId: 'el-9' } } } });
+      send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn-u', status: 'completed', error: null } } });
+      continue;
+    }
     if (message.method === 'turn/steer') {
       send({ id: message.id, result: { turnId: message.params.expectedTurnId } });
       send({ method: 'item/completed', params: { threadId, turnId: message.params.expectedTurnId, item: { type: 'userMessage', id: 'steer-1', content: message.params.input } } });

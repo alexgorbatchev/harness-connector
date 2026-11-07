@@ -264,3 +264,67 @@ describe("makeCodexConnector input requests", () => {
     );
   });
 });
+
+describe("makeCodexConnector URL elicitations", () => {
+  let fake: FakeCodex;
+
+  beforeEach(async () => {
+    fake = await createFakeCodex();
+  });
+
+  afterEach(async () => {
+    await fake.cleanup();
+  });
+
+  it("accepts on consent without content and reports the completion notice", async () => {
+    const connector = makeCodexConnector({ executablePath: fake.executablePath });
+
+    const events = await Effect.runPromise(
+      Effect.gen(function* () {
+        const thread = yield* connector.startThread({ cwd: "/tmp", permissionMode: "ask" });
+        const stream = yield* thread.subscribe;
+        const requests = yield* thread.subscribe;
+        const collector = yield* stream.pipe(
+          Stream.takeUntil((event) => event.type === "turn.completed"),
+          Stream.runCollect,
+          Effect.forkChild,
+        );
+        yield* requests.pipe(
+          Stream.filter((event) => event.type === "input.requested"),
+          Stream.runHead,
+          Effect.flatMap(() => thread.respondToInput("codex:904", { action: "submit", answers: {} })),
+          Effect.forkChild,
+        );
+        yield* thread.sendMessage({ text: "url" });
+        return yield* Fiber.join(collector);
+      }).pipe(Effect.scoped),
+    );
+
+    expect(events.filter((event) => event.type.startsWith("input.") || event.type === "item.completed")).toEqual([
+      {
+        type: "input.requested",
+        request: {
+          requestId: "codex:904",
+          turnId: "turn-u",
+          source: "mcp",
+          title: "docs needs input",
+          message: "Sign in to Docs",
+          url: "https://docs.example.com/connect",
+          questions: [],
+        },
+      },
+      { type: "input.resolved", requestId: "codex:904", action: "submit" },
+      {
+        type: "item.completed",
+        turnId: "turn-u",
+        item: {
+          kind: "assistantMessage",
+          id: "echo-904",
+          text: JSON.stringify({ action: "accept", content: null, _meta: null }),
+          status: "completed",
+        },
+      },
+      { type: "input.completed", requestId: "codex:904" },
+    ]);
+  });
+});

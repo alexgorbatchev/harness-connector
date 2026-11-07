@@ -184,6 +184,14 @@ export const CodexElicitationParams = Schema.Struct({
   message: Schema.String,
   requestedSchema: Schema.optional(Schema.Unknown),
   url: Schema.optional(Schema.String),
+  elicitationId: Schema.optional(Schema.String),
+});
+
+export const CodexMcpEventNotification = Schema.Struct({
+  notification: Schema.Struct({
+    method: Schema.String,
+    params: Schema.optional(Schema.Struct({ elicitationId: Schema.optional(Schema.String) })),
+  }),
 });
 
 export const CodexPermissionsApprovalParams = Schema.Struct({

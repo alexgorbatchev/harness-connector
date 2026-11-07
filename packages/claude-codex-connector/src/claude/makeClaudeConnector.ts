@@ -11,6 +11,7 @@ import {
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { Deferred, Effect, Queue, Stream } from "effect";
+import type { Cause } from "effect";
 
 import { ConnectorError } from "../ConnectorError";
 import type { IAgentConnector } from "../IAgentConnector";
@@ -52,7 +53,26 @@ export type ClaudeConnectorOptions = {
   env?: Record<string, string | undefined>;
   /** Appended to the Claude Code system prompt. */
   appendSystemPrompt?: string;
+  /** Starts a Claude session; defaults to the Agent SDK's `query`. Tests inject a scripted session here. */
+  query?: ClaudeQuery;
 };
+
+/** The part of the Agent SDK `Query` the connector uses. */
+export type ClaudeSession = AsyncIterable<SDKMessage> &
+  Pick<
+    Query,
+    | "interrupt"
+    | "initializationResult"
+    | "supportedModels"
+    | "usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET"
+  >;
+
+export type ClaudeQueryParams = {
+  prompt: AsyncIterable<SDKUserMessage>;
+  options: Options;
+};
+
+export type ClaudeQuery = (params: ClaudeQueryParams) => ClaudeSession;
 
 type ApprovalPayload = {
   input: Record<string, unknown>;
@@ -63,7 +83,7 @@ type PendingApproval = ApprovalPayload & {
   deferred: Deferred.Deferred<ApprovalDecision>;
 };
 
-type ProbeUse<A> = (session: Query) => Promise<A>;
+type ProbeUse<A> = (session: ClaudeSession) => Promise<A>;
 
 type PendingInput = {
   deferred: Deferred.Deferred<UserInputResponse>;
@@ -123,6 +143,7 @@ function decisionToResult(decision: ApprovalDecision, pending: ApprovalPayload):
 }
 
 export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgentConnector {
+  const startSession: ClaudeQuery = options.query ?? query;
   const resolveExecutable = (): string | null => options.executablePath ?? Bun.which("claude");
 
   /** Starts an idle session, runs `use` against it, then aborts it. */
@@ -133,7 +154,7 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
         Effect.tryPromise({
           try: () =>
             use(
-              query({
+              startSession({
                 prompt: idlePrompt(abort.signal),
                 options: {
                   pathToClaudeCodeExecutable: executablePath,
@@ -236,12 +257,13 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
     if (!executablePath) return yield* Effect.fail(notInstalled());
     const scope = yield* Effect.scope;
     const hub = yield* makeEventHub;
-    const input = yield* Queue.unbounded<SDKUserMessage>();
+    const input = yield* Queue.unbounded<SDKUserMessage, Cause.Done>();
     const approvals = new Map<string, PendingApproval>();
     const toolItems = new Map<string, ClaudeToolItem>();
     const blockCounters = new Map<string, number>();
     const turns: string[] = [];
     const inputs = new Map<string, PendingInput>();
+    const openUrlElicitations = new Map<string, string>();
     let contextTokens = 0;
     let pendingSteers = 0;
     const threadId = threadOptions.resumeThreadId ?? crypto.randomUUID();
@@ -296,9 +318,10 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
 
     const onElicitation: OnElicitation = async (request, context) => {
       const questions = elicitationSchemaToQuestions(request.requestedSchema);
+      const requestId = `claude:elicitation:${request.elicitationId ?? crypto.randomUUID()}`;
       const response = await awaitInput(
         {
-          requestId: `claude:elicitation:${request.elicitationId ?? crypto.randomUUID()}`,
+          requestId,
           turnId: turns[0] ?? null,
           source: "mcp",
           title: request.title ?? `${request.displayName ?? request.serverName} needs input`,
@@ -309,6 +332,11 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
         context.signal,
       );
       if (response.action !== "submit") return { action: response.action };
+      // URL mode: accepting records consent; the server reports completion later with `elicitation_complete`.
+      if (request.mode === "url") {
+        if (request.elicitationId) openUrlElicitations.set(request.elicitationId, requestId);
+        return { action: "accept" };
+      }
       return { action: "accept", content: answersToElicitationContent(questions, response.answers) };
     };
 
@@ -345,7 +373,8 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
           for (const pending of approvals.values()) yield* Deferred.succeed(pending.deferred, "cancel");
           for (const pending of inputs.values()) yield* Deferred.succeed(pending.deferred, CANCELLED_INPUT);
           controller.abort();
-          yield* Queue.shutdown(input);
+          // `end` finishes the prompt stream cleanly; `shutdown` would make the SDK see it fail.
+          yield* Queue.end(input);
         }),
     );
 
@@ -369,7 +398,7 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
       ...(threadOptions.effort ? { effort: threadOptions.effort } : {}),
     };
 
-    const session = query({ prompt: Stream.toAsyncIterable(Stream.fromQueue(input)), options: sdkOptions });
+    const session = startSession({ prompt: Stream.toAsyncIterable(Stream.fromQueue(input)), options: sdkOptions });
 
     const nextBlockId = (messageId: string): string => {
       const index = blockCounters.get(messageId) ?? 0;
@@ -400,6 +429,13 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
         const turnId = currentTurn();
         switch (message.type) {
           case "system": {
+            if (message.subtype === "elicitation_complete") {
+              const requestId = openUrlElicitations.get(message.elicitation_id);
+              if (!requestId) return;
+              openUrlElicitations.delete(message.elicitation_id);
+              yield* hub.publish({ type: "input.completed", requestId });
+              return;
+            }
             if (message.subtype !== "init") return;
             model = message.model;
             yield* hub.publish({ type: "thread.started", threadId, model: message.model });

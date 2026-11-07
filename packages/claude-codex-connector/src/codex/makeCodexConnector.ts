@@ -35,6 +35,7 @@ import {
   CodexIgnoredResponse,
   CodexInitializeResponse,
   CodexItemNotification,
+  CodexMcpEventNotification,
   CodexModelListResponse,
   CodexPermissionsApprovalParams,
   CodexPlanNotification,
@@ -249,6 +250,8 @@ export function makeCodexConnector(options: CodexConnectorOptions = {}): IAgentC
     const hub = yield* makeEventHub;
     const approvals = new Map<string, PendingApproval>();
     const inputs = new Map<string, PendingInput>();
+    /** URL elicitations the user consented to, by MCP elicitation id, awaiting the server's completion notice. */
+    const openUrlElicitations = new Map<string, string>();
     const planItemsStarted = new Set<string>();
     let activeTurnId: string | null = null;
 
@@ -349,6 +352,17 @@ export function makeCodexConnector(options: CodexConnectorOptions = {}): IAgentC
             if (Option.isNone(update)) return;
             const limits = codexRateLimitsToUsageLimits(update.value.rateLimits, new Date().toISOString());
             yield* hub.publish({ type: "limits.updated", limits });
+            return;
+          }
+          case "mcpServer/event/stream/notification": {
+            const event = decodeParams(CodexMcpEventNotification, params);
+            if (Option.isNone(event) || event.value.notification.method !== "notifications/elicitation/complete")
+              return;
+            const elicitationId = event.value.notification.params?.elicitationId;
+            const requestId = elicitationId ? openUrlElicitations.get(elicitationId) : undefined;
+            if (!elicitationId || !requestId) return;
+            openUrlElicitations.delete(elicitationId);
+            yield* hub.publish({ type: "input.completed", requestId });
             return;
           }
           case "error": {
@@ -478,6 +492,8 @@ export function makeCodexConnector(options: CodexConnectorOptions = {}): IAgentC
           const params = decodeParams(CodexElicitationParams, request.params);
           if (Option.isSome(params) && params.value.threadId === threadId) {
             const questions = elicitationSchemaToQuestions(params.value.requestedSchema);
+            const elicitationId = params.value.mode === "url" ? params.value.elicitationId : undefined;
+            const toResult = elicitationResult(questions);
             yield* publishInput(
               request,
               {
@@ -488,7 +504,18 @@ export function makeCodexConnector(options: CodexConnectorOptions = {}): IAgentC
                 url: params.value.mode === "url" ? (params.value.url ?? null) : null,
                 questions,
               },
-              elicitationResult(questions),
+              (response) => {
+                if (params.value.mode !== "url") return toResult(response);
+                // URL mode: accepting records consent and carries no content; completion arrives later.
+                if (elicitationId && response.action === "submit") {
+                  openUrlElicitations.set(elicitationId, `codex:${String(request.id)}`);
+                }
+                return {
+                  action: response.action === "submit" ? "accept" : response.action,
+                  content: null,
+                  _meta: null,
+                };
+              },
             );
             return;
           }

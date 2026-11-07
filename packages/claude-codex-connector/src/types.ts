@@ -137,7 +137,11 @@ export type UserInputRequest = {
   source: UserInputSource;
   title: string;
   message: string | null;
-  /** Set when an MCP server asks the user to open a URL (for example to sign in) instead of filling a form. */
+  /**
+   * Set when an MCP server asks the user to open a URL (for example to sign in) instead of filling a form.
+   * Submitting records the user's consent and should open the URL; the interaction finishes out of band,
+   * and `input.completed` follows only if the server reports completion.
+   */
   url: string | null;
   questions: UserInputQuestion[];
 };
@@ -195,6 +199,8 @@ export type AgentEvent =
   | { type: "approval.resolved"; requestId: string; decision: ApprovalDecision }
   | { type: "input.requested"; request: UserInputRequest }
   | { type: "input.resolved"; requestId: string; action: UserInputAction }
+  /** An MCP server confirmed that the browser interaction behind a URL request finished. */
+  | { type: "input.completed"; requestId: string }
   | { type: "tokens.updated"; turnId: string | null; usage: TokenUsage }
   | { type: "limits.updated"; limits: UsageLimits }
   | {

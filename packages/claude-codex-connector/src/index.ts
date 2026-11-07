@@ -1,5 +1,10 @@
 export { makeClaudeConnector } from "./claude/makeClaudeConnector";
-export type { ClaudeConnectorOptions } from "./claude/makeClaudeConnector";
+export type {
+  ClaudeConnectorOptions,
+  ClaudeQuery,
+  ClaudeQueryParams,
+  ClaudeSession,
+} from "./claude/makeClaudeConnector";
 export { makeCodexConnector } from "./codex/makeCodexConnector";
 export type { CodexConnectorOptions } from "./codex/makeCodexConnector";
 export { ConnectorError } from "./ConnectorError";
