@@ -8,6 +8,7 @@ import { usePlaygroundStore } from "../hooks/usePlaygroundStore";
 import { useStickToBottom } from "../hooks/useStickToBottom";
 import { formatCost, shortenPath } from "../lib/formatUtils";
 import { ApprovalPanel } from "./ApprovalPanel";
+import { InputRequestPanel } from "./InputRequestPanel";
 import { Composer } from "./Composer";
 import { ProviderBadge } from "./ProviderBadge";
 import { Timeline } from "./Timeline";
@@ -28,6 +29,7 @@ export function ChatView({ thread, view, models, homeDirectory, now }: ChatViewP
     void store.loadThread(thread.id);
   }, [store, thread.id]);
   const approval = view?.approvals[0];
+  const inputRequest = view?.inputs[0];
   const isRunning = view?.isRunning ?? thread.isRunning;
 
   return (
@@ -59,6 +61,14 @@ export function ChatView({ thread, view, models, homeDirectory, now }: ChatViewP
       </div>
       <footer className="shrink-0 px-6 pb-5">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
+          {inputRequest ? (
+            <InputRequestPanel
+              key={inputRequest.requestId}
+              request={inputRequest}
+              remaining={view?.inputs.length ?? 0}
+              onRespond={(response) => void store.respondToInput(thread.id, inputRequest.requestId, response)}
+            />
+          ) : null}
           {approval ? (
             <ApprovalPanel
               request={approval}
@@ -75,7 +85,7 @@ export function ChatView({ thread, view, models, homeDirectory, now }: ChatViewP
             isDisabled={false}
             contextTokens={view?.tokens?.contextTokens ?? null}
             contextWindow={view?.tokens?.contextWindow ?? null}
-            placeholder={isRunning ? "Working…" : "Ask for follow-up changes"}
+            placeholder={isRunning ? "Steer the running turn, or press stop" : "Ask for follow-up changes"}
             onModelChange={(model) => void store.updateThread(thread.id, { model })}
             onEffortChange={(effort) => void store.updateThread(thread.id, { effort })}
             onPermissionModeChange={(permissionMode) => void store.updateThread(thread.id, { permissionMode })}

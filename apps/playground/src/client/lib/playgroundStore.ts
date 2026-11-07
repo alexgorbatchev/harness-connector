@@ -1,4 +1,4 @@
-import type { ApprovalDecision, UsageLimits } from "claude-codex-connector";
+import type { ApprovalDecision, UsageLimits, UserInputResponse } from "claude-codex-connector";
 
 import { reduceThreadEvent, reduceThreadEvents } from "../../shared/reduceThreadEvents";
 import type {
@@ -116,6 +116,10 @@ export class PlaygroundStore {
 
   async respondToApproval(id: string, requestId: string, decision: ApprovalDecision): Promise<void> {
     await this.#guard(() => playgroundApi.respondToApproval(id, { requestId, decision }));
+  }
+
+  async respondToInput(id: string, requestId: string, response: UserInputResponse): Promise<void> {
+    await this.#guard(() => playgroundApi.respondToInput(id, { requestId, response }));
   }
 
   async updateThread(id: string, patch: UpdateThreadRequest): Promise<void> {

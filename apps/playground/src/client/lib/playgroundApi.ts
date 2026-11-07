@@ -1,5 +1,6 @@
 import type {
   ApprovalResponseRequest,
+  InputResponseRequest,
   CreateThreadRequest,
   ErrorResponse,
   LimitsResponse,
@@ -59,4 +60,5 @@ export const playgroundApi = {
   sendMessage: (id: string, body: SendMessageRequest) => postCommand(`/api/threads/${id}/messages`, body),
   interrupt: (id: string) => postCommand(`/api/threads/${id}/interrupt`, {}),
   respondToApproval: (id: string, body: ApprovalResponseRequest) => postCommand(`/api/threads/${id}/approvals`, body),
+  respondToInput: (id: string, body: InputResponseRequest) => postCommand(`/api/threads/${id}/inputs`, body),
 };

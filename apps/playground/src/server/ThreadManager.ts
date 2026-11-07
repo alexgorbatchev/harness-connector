@@ -5,6 +5,7 @@ import type {
   IAgentThread,
   ProviderKind,
   UsageLimits,
+  UserInputResponse,
 } from "claude-codex-connector";
 import { Effect, Exit, Scope, Stream } from "effect";
 
@@ -90,8 +91,13 @@ export class ThreadManager {
 
   async send(id: string, text: string): Promise<void> {
     const live = await this.#ensureLive(id);
-    live.isRunning = true;
     this.#touch(id);
+    // A message sent while the agent works joins the running turn instead of queueing a new one.
+    if (live.isRunning) {
+      await Effect.runPromise(live.thread.steer({ text }));
+      return;
+    }
+    live.isRunning = true;
     await Effect.runPromise(live.thread.sendMessage({ text }));
   }
 
@@ -105,6 +111,12 @@ export class ThreadManager {
     const live = this.#live.get(id);
     if (!live) throw new Error("This thread has no live session; its pending approvals expired.");
     await Effect.runPromise(live.thread.respondToApproval(requestId, decision));
+  }
+
+  async respondToInput(id: string, requestId: string, response: UserInputResponse): Promise<void> {
+    const live = this.#live.get(id);
+    if (!live) throw new Error("This thread has no live session; its pending questions expired.");
+    await Effect.runPromise(live.thread.respondToInput(requestId, response));
   }
 
   async update(id: string, patch: UpdateThreadRequest): Promise<ThreadSummary | null> {
@@ -173,9 +185,13 @@ export class ThreadManager {
       this.#store.updateThread(next);
       this.#publishSummary(next);
     }
+    if (event.type === "turn.started" && live && !live.isRunning) {
+      live.isRunning = true;
+      this.#publishSummary(thread);
+    }
     if (event.type === "turn.completed" && live) {
       live.isRunning = false;
-      const next = { ...thread, costUsd: thread.costUsd + (event.costUsd ?? 0), updatedAt: Date.now() };
+      const next = { ...thread, costUsd: event.sessionCostUsd ?? thread.costUsd, updatedAt: Date.now() };
       this.#store.updateThread(next);
       this.#publishSummary(next);
     }

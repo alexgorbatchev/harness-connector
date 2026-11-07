@@ -6,6 +6,8 @@ export const EMPTY_THREAD_VIEW: ThreadView = {
   entries: [],
   turns: {},
   approvals: [],
+  inputs: [],
+  sessionCostUsd: null,
   tokens: null,
   limits: null,
   model: null,
@@ -68,6 +70,10 @@ export function reduceThreadEvent(view: ThreadView, stored: StoredEvent): Thread
     }
     case "approval.requested":
       return { ...next, approvals: [...next.approvals, event.request] };
+    case "input.requested":
+      return { ...next, inputs: [...next.inputs, event.request] };
+    case "input.resolved":
+      return { ...next, inputs: next.inputs.filter((request) => request.requestId !== event.requestId) };
     case "approval.resolved":
       return { ...next, approvals: next.approvals.filter((request) => request.requestId !== event.requestId) };
     case "tokens.updated":
@@ -80,6 +86,8 @@ export function reduceThreadEvent(view: ThreadView, stored: StoredEvent): Thread
         ...next,
         isRunning: false,
         approvals: next.approvals.filter((request) => request.turnId !== event.turnId),
+        inputs: next.inputs.filter((request) => request.turnId !== event.turnId),
+        sessionCostUsd: event.sessionCostUsd ?? next.sessionCostUsd,
         entries: next.entries.map((entry) =>
           entry.turnId === event.turnId && "status" in entry.item && entry.item.status === "inProgress"
             ? { ...entry, item: { ...entry.item, status: event.status === "completed" ? "completed" : "failed" } }
@@ -91,7 +99,9 @@ export function reduceThreadEvent(view: ThreadView, stored: StoredEvent): Thread
             turnId: event.turnId,
             status: event.status,
             error: event.error,
-            costUsd: event.costUsd,
+            // Providers report a running session total; a turn costs the increase since the previous turn.
+            costUsd:
+              event.sessionCostUsd === null ? null : Math.max(0, event.sessionCostUsd - (next.sessionCostUsd ?? 0)),
             startedAt: previous?.startedAt ?? stored.at,
             completedAt: stored.at,
           },
@@ -106,6 +116,7 @@ export function reduceThreadEvent(view: ThreadView, stored: StoredEvent): Thread
         isRunning: false,
         isClosed: true,
         approvals: [],
+        inputs: [],
         errors: event.reason ? [...next.errors, event.reason] : next.errors,
       };
     default:

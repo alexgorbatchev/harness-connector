@@ -38,6 +38,13 @@ const ApprovalBody = Schema.Struct({
   requestId: Schema.String,
   decision: Schema.Literals(["accept", "acceptForSession", "decline", "cancel"]),
 });
+const InputResponseBody = Schema.Struct({
+  requestId: Schema.String,
+  response: Schema.Struct({
+    action: Schema.Literals(["submit", "decline", "cancel"]),
+    answers: Schema.Record(Schema.String, Schema.Array(Schema.String)),
+  }),
+});
 const UpdateThreadBody = Schema.Struct({
   title: Schema.optional(Schema.String),
   model: Schema.optional(Schema.NullOr(Schema.String)),
@@ -199,6 +206,17 @@ const server = Bun.serve({
         handle(async () => {
           const body = await decodeBody(request, ApprovalBody);
           await manager.respondToApproval(request.params.id, body.requestId, body.decision);
+          return new Response(null, { status: 202 });
+        }),
+    },
+    "/api/threads/:id/inputs": {
+      POST: (request) =>
+        handle(async () => {
+          const body = await decodeBody(request, InputResponseBody);
+          await manager.respondToInput(request.params.id, body.requestId, {
+            action: body.response.action,
+            answers: Object.fromEntries(Object.entries(body.response.answers).map(([id, values]) => [id, [...values]])),
+          });
           return new Response(null, { status: 202 });
         }),
     },

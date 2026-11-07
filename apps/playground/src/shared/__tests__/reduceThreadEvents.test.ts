@@ -25,7 +25,7 @@ describe("reduceThreadEvents", () => {
           type: "approval.requested",
           request: { requestId: "a", turnId: "t1", itemId: null, kind: "tool", title: "x", detail: "", reason: null },
         },
-        { type: "turn.completed", turnId: "t1", status: "interrupted", error: null, costUsd: 0.02 },
+        { type: "turn.completed", turnId: "t1", status: "interrupted", error: null, sessionCostUsd: 0.02 },
       ]),
     );
 
@@ -55,5 +55,32 @@ describe("reduceThreadEvents", () => {
 
     expect(view.errors).toEqual(["fatal", "exited"]);
     expect(view.isClosed).toBe(true);
+  });
+
+  it("derives per-turn cost from the running session total and clears answered questions", () => {
+    const view = reduceThreadEvents(
+      stored([
+        { type: "turn.started", turnId: "t1" },
+        { type: "turn.completed", turnId: "t1", status: "completed", error: null, sessionCostUsd: 0.1 },
+        { type: "turn.started", turnId: "t2" },
+        {
+          type: "input.requested",
+          request: {
+            requestId: "q",
+            turnId: "t2",
+            source: "agent",
+            title: "Q",
+            message: null,
+            url: null,
+            questions: [],
+          },
+        },
+        { type: "input.resolved", requestId: "q", action: "submit" },
+        { type: "turn.completed", turnId: "t2", status: "completed", error: null, sessionCostUsd: 0.25 },
+      ]),
+    );
+
+    expect([view.turns["t1"]?.costUsd, view.turns["t2"]?.costUsd, view.sessionCostUsd]).toEqual([0.1, 0.15, 0.25]);
+    expect(view.inputs).toEqual([]);
   });
 });

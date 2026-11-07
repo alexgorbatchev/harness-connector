@@ -65,7 +65,7 @@ export function Composer({
   const [isSending, setIsSending] = useState(false);
   const selectedModel = models.find((option) => option.id === model) ?? models.find((option) => option.isDefault);
   const efforts = selectedModel?.reasoningEfforts ?? [];
-  const canSend = text.trim().length > 0 && !isRunning && !isDisabled && !isSending;
+  const canSend = text.trim().length > 0 && !isDisabled && !isSending;
   const contextPercent =
     contextTokens !== null && contextWindow ? Math.min(100, Math.round((contextTokens / contextWindow) * 100)) : null;
 
@@ -179,10 +179,12 @@ export function Composer({
           >
             <Icon icon={Square} size="xs" isFilled />
           </button>
-        ) : (
+        ) : null}
+        {isRunning && !canSend ? null : (
           <button
             type="submit"
-            aria-label="Send"
+            aria-label={isRunning ? "Steer the running turn" : "Send"}
+            title={isRunning ? "Add this to the running turn" : undefined}
             data-testid="Composer--send"
             disabled={!canSend}
             className="flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:bg-primary/90 disabled:opacity-30"

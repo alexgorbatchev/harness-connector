@@ -11,6 +11,8 @@ import type {
   TurnStatus,
   UsageDay,
   UsageLimits,
+  UserInputRequest,
+  UserInputResponse,
 } from "claude-codex-connector";
 
 export type ThreadSummary = {
@@ -51,6 +53,11 @@ export type CreateThreadRequest = {
 
 export type SendMessageRequest = {
   text: string;
+};
+
+export type InputResponseRequest = {
+  requestId: string;
+  response: UserInputResponse;
 };
 
 export type ApprovalResponseRequest = {
@@ -107,6 +114,8 @@ export type ThreadView = {
   entries: TimelineEntry[];
   turns: Record<string, TurnSummary>;
   approvals: ApprovalRequest[];
+  inputs: UserInputRequest[];
+  sessionCostUsd: number | null;
   tokens: TokenUsage | null;
   limits: UsageLimits | null;
   model: string | null;
