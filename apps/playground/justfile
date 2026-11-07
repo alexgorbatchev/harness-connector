@@ -1,0 +1,19 @@
+set dotenv-load := false
+
+default:
+    @just --list
+
+# Run the playground server directly on PORT (default 4317)
+run:
+    cd ../.. && bun --watch apps/playground/src/server/startServer.ts
+
+typecheck:
+    bun run tsc --noEmit -p tsconfig.json
+
+unused:
+    bun run --bun ts-unused check tsconfig.json
+
+test:
+    bun test
+
+check: typecheck unused test

@@ -1,0 +1,16 @@
+name = "claude-codex-connector"
+
+# The playground server owns the API, the WebSocket, and the Bun-bundled React client on one origin.
+[services.playground]
+primary = true
+# Runs from the repository root so the root bunfig.toml (Tailwind and React Compiler plugins) applies and
+# `--watch` covers both the server and the connector package; the client hot-reloads through Bun.
+command = ["bun", "--watch", "apps/playground/src/server/startServer.ts"]
+port = "auto"
+bindHost = "127.0.0.1"
+host = "t3chat{{ env.DEVHOST_DEV_EXT }}"
+# Bun's HTML dev server and HMR socket only accept a local Host/Origin.
+proxyLocalOrigin = true
+
+[services.playground.health]
+http = "/api/health"
