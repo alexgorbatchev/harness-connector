@@ -1,4 +1,4 @@
-`claude-codex-connector` drives the Claude Code and Codex CLIs from TypeScript through their native machine protocols, for apps that want a chat-grade agent experience (streaming, tool calls, approvals, live usage limits) on the user's existing subscriptions without calling model APIs or handling credentials.
+`@alexgorbatchev/harness-connector` drives the Claude Code and Codex CLIs from TypeScript through their native machine protocols, for apps that want a chat-grade agent experience (streaming, tool calls, approvals, live usage limits) on the user's existing subscriptions without calling model APIs or handling credentials.
 
 # What It Does
 
@@ -44,13 +44,13 @@
 # Installation
 
 ```bash
-bun add claude-codex-connector effect
+bun add @alexgorbatchev/harness-connector effect
 ```
 
 # Quick Start
 
 ```typescript
-import { makeClaudeConnector } from "claude-codex-connector";
+import { makeClaudeConnector } from "@alexgorbatchev/harness-connector";
 import { Effect, Fiber, Stream } from "effect";
 
 const claude = makeClaudeConnector();
@@ -78,7 +78,7 @@ await Effect.runPromise(program);
 Checking accounts and limits:
 
 ```typescript
-import { makeCodexConnector } from "claude-codex-connector";
+import { makeCodexConnector } from "@alexgorbatchev/harness-connector";
 import { Effect } from "effect";
 
 const codex = makeCodexConnector();
@@ -110,13 +110,13 @@ console.log(
 
 # Configuration
 
-| Option                         | Type                                  | Default                            | Description                                                         |
-| :----------------------------- | :------------------------------------ | :--------------------------------- | :------------------------------------------------------------------ |
-| `executablePath`               | `string`                              | `claude` / `codex` on `PATH`       | CLI binary to run                                                   |
-| `env`                          | `Record<string, string \| undefined>` | none                               | Extra environment for the CLI process                               |
-| `appendSystemPrompt`           | `string`                              | none                               | Claude only: text appended to the Claude Code system prompt         |
-| `query`                        | `ClaudeQuery`                         | Agent SDK `query`                  | Claude only: starts the session; inject a scripted session in tests |
-| `clientName` / `clientVersion` | `string`                              | `claude_codex_connector` / `0.1.0` | Codex only: client identity sent in `initialize`                    |
+| Option                         | Type                                  | Default                       | Description                                                         |
+| :----------------------------- | :------------------------------------ | :---------------------------- | :------------------------------------------------------------------ |
+| `executablePath`               | `string`                              | `claude` / `codex` on `PATH`  | CLI binary to run                                                   |
+| `env`                          | `Record<string, string \| undefined>` | none                          | Extra environment for the CLI process                               |
+| `appendSystemPrompt`           | `string`                              | none                          | Claude only: text appended to the Claude Code system prompt         |
+| `query`                        | `ClaudeQuery`                         | Agent SDK `query`             | Claude only: starts the session; inject a scripted session in tests |
+| `clientName` / `clientVersion` | `string`                              | `harness_connector` / `0.1.0` | Codex only: client identity sent in `initialize`                    |
 
 `ThreadOptions` takes `cwd`, `permissionMode` (`ask`, `acceptEdits`, `fullAccess`), and optional `model`, `effort`, and `resumeThreadId`.
 

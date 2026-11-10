@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import type { AgentEvent, UserInputRequest } from "claude-codex-connector";
+import type { AgentEvent, UserInputRequest } from "@alexgorbatchev/harness-connector";
 
 import { reduceThreadEvents } from "../reduceThreadEvents";
 import type { StoredEvent } from "../types";

@@ -1,4 +1,4 @@
-import type { ThreadItem } from "claude-codex-connector";
+import type { ThreadItem } from "@alexgorbatchev/harness-connector";
 
 import type { TimelineEntry, TurnSummary } from "../../shared/types";
 

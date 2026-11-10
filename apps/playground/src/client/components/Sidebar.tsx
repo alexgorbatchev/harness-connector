@@ -1,6 +1,6 @@
 import { BarChart3, Loader2, Plus, Trash2 } from "lucide-react";
 
-import type { UsageLimits } from "claude-codex-connector";
+import type { UsageLimits } from "@alexgorbatchev/harness-connector";
 
 import type { ThreadSummary } from "../../shared/types";
 import { cn } from "../lib/cn";

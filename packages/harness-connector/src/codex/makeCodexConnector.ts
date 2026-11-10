@@ -157,8 +157,8 @@ function decodeParams<A>(schema: Schema.Decoder<A>, params: unknown): Option.Opt
 export function makeCodexConnector(options: CodexConnectorOptions = {}): IAgentConnector {
   const resolveExecutable = (): string | null => options.executablePath ?? Bun.which("codex");
   const clientInfo = {
-    name: options.clientName ?? "claude_codex_connector",
-    title: "claude-codex-connector",
+    name: options.clientName ?? "harness_connector",
+    title: "harness-connector",
     version: options.clientVersion ?? "0.1.0",
   };
 

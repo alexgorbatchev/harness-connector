@@ -1,4 +1,4 @@
-import type { UsageLimits } from "claude-codex-connector";
+import type { UsageLimits } from "@alexgorbatchev/harness-connector";
 
 import { formatResetTime } from "../lib/formatUtils";
 import { cn } from "../lib/cn";

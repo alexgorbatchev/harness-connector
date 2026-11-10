@@ -1,7 +1,7 @@
 import { ChevronRight, Loader2 } from "lucide-react";
 import { useState } from "react";
 
-import type { ThreadItem } from "claude-codex-connector";
+import type { ThreadItem } from "@alexgorbatchev/harness-connector";
 
 import { WorkItem } from "./WorkItem";
 import { Icon } from "./Icon";

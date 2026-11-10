@@ -13,7 +13,7 @@ import type {
   UsageLimits,
   UserInputRequest,
   UserInputResponse,
-} from "claude-codex-connector";
+} from "@alexgorbatchev/harness-connector";
 
 export type ThreadSummary = {
   id: string;

@@ -1,7 +1,7 @@
 import { AlertTriangle, ExternalLink, MessageCircleQuestion } from "lucide-react";
 import { useState } from "react";
 
-import type { UserInputQuestion, UserInputRequest, UserInputResponse } from "claude-codex-connector";
+import type { UserInputQuestion, UserInputRequest, UserInputResponse } from "@alexgorbatchev/harness-connector";
 
 import { cn } from "../lib/cn";
 import { describeConsentUrl } from "../lib/describeConsentUrl";

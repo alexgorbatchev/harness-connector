@@ -1,9 +1,18 @@
 {
-  "name": "claude-codex-connector",
+  "name": "@alexgorbatchev/harness-connector",
   "version": "0.1.0",
   "description": "Effect-based connectors that drive the Claude Code and Codex CLIs through their native protocols",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alexgorbatchev/harness-connector.git",
+    "directory": "packages/harness-connector"
+  },
+  "homepage": "https://github.com/alexgorbatchev/harness-connector#readme",
+  "bugs": {
+    "url": "https://github.com/alexgorbatchev/harness-connector/issues"
+  },
   "exports": {
     ".": "./src/index.ts"
   },
@@ -24,5 +33,8 @@
   },
   "engines": {
     "bun": ">=1.4.0"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

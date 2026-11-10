@@ -1,6 +1,6 @@
 import { FilePen, ShieldAlert, Terminal, Wrench } from "lucide-react";
 
-import type { ApprovalDecision, ApprovalRequest } from "claude-codex-connector";
+import type { ApprovalDecision, ApprovalRequest } from "@alexgorbatchev/harness-connector";
 import { Icon } from "./Icon";
 
 type ApprovalPanelProps = {

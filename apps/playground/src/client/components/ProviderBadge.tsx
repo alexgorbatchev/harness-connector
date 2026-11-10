@@ -1,4 +1,4 @@
-import type { ProviderKind } from "claude-codex-connector";
+import type { ProviderKind } from "@alexgorbatchev/harness-connector";
 
 import { cn } from "../lib/cn";
 

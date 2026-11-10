@@ -4,9 +4,9 @@ last_modified: 2026-11-07 12:45
 status: current
 ---
 
-# claude-codex-connector
+# harness-connector
 
-Bun workspace for `claude-codex-connector`, an Effect-based library that drives the Claude Code and Codex CLIs through their native protocols, plus a React playground that exercises it.
+Bun workspace for `@alexgorbatchev/harness-connector`, an Effect-based library that drives the Claude Code and Codex CLIs through their native protocols, plus a React playground that exercises it.
 
 ## Commands
 
@@ -14,14 +14,14 @@ Bun workspace for `claude-codex-connector`, an Effect-based library that drives 
 - Full validation: `just check` (format check, lint, typecheck, unused code, tests)
 - Fix formatting and lint autofixes: `just fix`
 - Tests: `just test`, or `just connector test` / `just playground test`
-- Coverage: `bun test --coverage` inside `packages/claude-codex-connector` or `apps/playground`
+- Coverage: `bun test --coverage` inside `packages/harness-connector` or `apps/playground`
 - Playground behind devhost: `devhost start` with `DEVHOST_DEV_EXT` set to the machine's host suffix (serves `https://t3chat${DEVHOST_DEV_EXT}`)
 - Playground without devhost: `just playground run` (port from `PORT`, default 4317)
 - Regenerate the Codex protocol types: `just connector codex-protocol`
 
 ## Layout
 
-- `packages/claude-codex-connector/`: the published package. Entry point `src/index.ts`; shared types in `src/types.ts`.
+- `packages/harness-connector/`: the published package. Entry point `src/index.ts`; shared types in `src/types.ts`.
   - `src/claude/`: Claude Agent SDK session, tool-use mapping, usage limits.
   - `src/codex/`: `codex app-server` JSON-RPC client, item mapping, usage limits. `src/codex/protocol/` is generated output; never edit it by hand.
   - `src/usage/`: transcript parsers for token history.

@@ -1,4 +1,4 @@
-import { readUsageHistory, type UsageHistoryOptions } from "claude-codex-connector";
+import { readUsageHistory, type UsageHistoryOptions } from "@alexgorbatchev/harness-connector";
 import { Effect } from "effect";
 
 declare const self: Worker;

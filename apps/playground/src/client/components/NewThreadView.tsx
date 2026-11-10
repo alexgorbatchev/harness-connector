@@ -1,7 +1,7 @@
 import { AlertTriangle, Folder, RefreshCw } from "lucide-react";
 import { useState } from "react";
 
-import type { PermissionMode, ProviderKind, ProviderStatus, ReasoningEffort } from "claude-codex-connector";
+import type { PermissionMode, ProviderKind, ProviderStatus, ReasoningEffort } from "@alexgorbatchev/harness-connector";
 
 import { usePlaygroundStore } from "../hooks/usePlaygroundStore";
 import { cn } from "../lib/cn";

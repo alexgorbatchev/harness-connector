@@ -1,7 +1,7 @@
 import { Folder, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import type { ModelOption } from "claude-codex-connector";
+import type { ModelOption } from "@alexgorbatchev/harness-connector";
 
 import type { ThreadSummary, ThreadView } from "../../shared/types";
 import { usePlaygroundStore } from "../hooks/usePlaygroundStore";

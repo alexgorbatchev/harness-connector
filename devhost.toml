@@ -1,4 +1,4 @@
-name = "claude-codex-connector"
+name = "harness-connector"
 
 # The playground server owns the API, the WebSocket, and the Bun-bundled React client on one origin.
 [services.playground]

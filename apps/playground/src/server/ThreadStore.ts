@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import type { AgentEvent, PermissionMode, ProviderKind, ReasoningEffort } from "claude-codex-connector";
+import type { AgentEvent, PermissionMode, ProviderKind, ReasoningEffort } from "@alexgorbatchev/harness-connector";
 import { Schema } from "effect";
 
 import type { StoredEvent, ThreadSummary } from "../shared/types";

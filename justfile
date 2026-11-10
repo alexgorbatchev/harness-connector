@@ -1,6 +1,6 @@
 set dotenv-load := false
 
-mod connector 'packages/claude-codex-connector/justfile'
+mod connector 'packages/harness-connector/justfile'
 mod playground 'apps/playground/justfile'
 
 default:

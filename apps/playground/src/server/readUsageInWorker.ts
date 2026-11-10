@@ -1,4 +1,4 @@
-import type { UsageDay, UsageHistoryOptions } from "claude-codex-connector";
+import type { UsageDay, UsageHistoryOptions } from "@alexgorbatchev/harness-connector";
 
 function isUsageDays(value: unknown): value is UsageDay[] {
   return Array.isArray(value);

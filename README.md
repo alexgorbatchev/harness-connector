@@ -1,1 +1,1 @@
-packages/claude-codex-connector/README.md
+packages/harness-connector/README.md

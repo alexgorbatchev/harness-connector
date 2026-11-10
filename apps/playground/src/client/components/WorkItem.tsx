@@ -1,7 +1,7 @@
 import { Brain, Check, ChevronRight, FilePen, Globe, ListTodo, Loader2, Terminal, Wrench, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import type { ItemStatus, ThreadItem } from "claude-codex-connector";
+import type { ItemStatus, ThreadItem } from "@alexgorbatchev/harness-connector";
 
 import { cn } from "../lib/cn";
 import { DiffView } from "./DiffView";

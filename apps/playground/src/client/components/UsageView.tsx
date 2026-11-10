@@ -1,7 +1,7 @@
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import type { UsageDay, UsageLimits } from "claude-codex-connector";
+import type { UsageDay, UsageLimits } from "@alexgorbatchev/harness-connector";
 
 import { usePlaygroundStore } from "../hooks/usePlaygroundStore";
 import { cn } from "../lib/cn";

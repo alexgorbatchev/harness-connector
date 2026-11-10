@@ -1,4 +1,4 @@
-import type { ItemDeltaField, ThreadItem } from "claude-codex-connector";
+import type { ItemDeltaField, ThreadItem } from "@alexgorbatchev/harness-connector";
 
 import type { StoredEvent, ThreadView } from "./types";
 

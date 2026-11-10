@@ -6,7 +6,7 @@ import type {
   ProviderKind,
   UsageLimits,
   UserInputResponse,
-} from "claude-codex-connector";
+} from "@alexgorbatchev/harness-connector";
 import { Effect, Exit, Scope, Stream } from "effect";
 
 import type {

@@ -1,5 +1,5 @@
 {
-  "name": "claude-codex-connector-workspace",
+  "name": "harness-connector-workspace",
   "private": true,
   "type": "module",
   "workspaces": [

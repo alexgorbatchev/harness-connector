@@ -7,7 +7,7 @@ import {
   type ProviderKind,
   type ProviderStatus,
   type UsageLimits,
-} from "claude-codex-connector";
+} from "@alexgorbatchev/harness-connector";
 import { Effect, Schema } from "effect";
 
 import index from "../client/index.html";
@@ -57,7 +57,7 @@ await mkdir(config.stateDirectory, { recursive: true });
 
 const connectors: Record<ProviderKind, IAgentConnector> = {
   claude: makeClaudeConnector(),
-  codex: makeCodexConnector({ clientName: "claude_codex_connector_playground" }),
+  codex: makeCodexConnector({ clientName: "harness_connector_playground" }),
 };
 const store = new ThreadStore(`${config.stateDirectory}/playground.sqlite`);
 

@@ -1,7 +1,7 @@
 import { ArrowUp, Square } from "lucide-react";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 
-import type { ModelOption, PermissionMode, ReasoningEffort } from "claude-codex-connector";
+import type { ModelOption, PermissionMode, ReasoningEffort } from "@alexgorbatchev/harness-connector";
 
 import { cn } from "../lib/cn";
 import { formatTokens } from "../lib/formatUtils";

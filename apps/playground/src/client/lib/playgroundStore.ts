@@ -1,4 +1,4 @@
-import type { ApprovalDecision, UsageLimits, UserInputResponse } from "claude-codex-connector";
+import type { ApprovalDecision, UsageLimits, UserInputResponse } from "@alexgorbatchev/harness-connector";
 
 import { reduceThreadEvent, reduceThreadEvents } from "../../shared/reduceThreadEvents";
 import type {
