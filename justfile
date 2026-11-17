@@ -8,7 +8,7 @@ default:
 
 # Run the playground behind devhost (https://t3chat${DEVHOST_DEV_EXT})
 dev:
-    devhost start
+    devhost start --detach
 
 fmt:
     bun run --bun oxfmt --config oxfmt.config.ts .
