@@ -1,0 +1,4 @@
+[clean]
+	path = node_modules/
+	path = apps/playground/node_modules/
+	path = packages/harness-connector/node_modules/
