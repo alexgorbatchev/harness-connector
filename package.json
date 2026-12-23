@@ -7,13 +7,13 @@
     "apps/*"
   ],
   "devDependencies": {
-    "@alexgorbatchev/typescript-ai-policy": "^15.0.0",
+    "@alexgorbatchev/typescript-ai-policy": "github:alexgorbatchev/typescript-ai-policy#bbc0d8e456b66dd39d15f2058bf1897940d5ce83",
     "@types/bun": "^1.4.4",
     "@typescript/native": "npm:typescript@^7.0.2",
     "bun-plugin-tailwind": "0.1.2",
     "oxfmt": "^0.77.0",
     "oxlint": "^1.92.0",
-    "ts-unused": "^4.0.0",
+    "ts-unused": "github:alexgorbatchev/ts-unused#3bb89d0dedc51b9381999a399f459bf0e0ad547f",
     "typescript": "^6.0.3"
   }
 }

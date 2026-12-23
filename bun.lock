@@ -5,13 +5,13 @@
     "": {
       "name": "claude-codex-connector-workspace",
       "devDependencies": {
-        "@alexgorbatchev/typescript-ai-policy": "^15.0.0",
+        "@alexgorbatchev/typescript-ai-policy": "github:alexgorbatchev/typescript-ai-policy#bbc0d8e456b66dd39d15f2058bf1897940d5ce83",
         "@types/bun": "^1.4.4",
         "@typescript/native": "npm:typescript@^7.0.2",
         "bun-plugin-tailwind": "0.1.2",
         "oxfmt": "^0.77.0",
         "oxlint": "^1.92.0",
-        "ts-unused": "^4.0.0",
+        "ts-unused": "github:alexgorbatchev/ts-unused#3bb89d0dedc51b9381999a399f459bf0e0ad547f",
         "typescript": "^6.0.3",
       },
     },
@@ -51,7 +51,7 @@
   "packages": {
     "@alexgorbatchev/harness-connector": ["@alexgorbatchev/harness-connector@workspace:packages/harness-connector"],
 
-    "@alexgorbatchev/typescript-ai-policy": ["@alexgorbatchev/typescript-ai-policy@15.0.0", "", { "dependencies": { "commander": "^15.0.0", "minimatch": "^10.2.6", "package-manager-detector": "^1.9.0" }, "peerDependencies": { "@typescript/native": "^7.0.2", "oxfmt": ">=0.49.0 <1.0.0", "oxlint": "^1.64.0", "typescript": ">=6.0.2" }, "optionalPeers": ["@typescript/native", "typescript"], "bin": { "typescript-ai-policy": "dist/bin/typescript-ai-policy.js" } }, "sha512-3ZmPYwpralUsThSk2FZE7lcK9zffDuatokOwjfa9bmd4VqhBOo0PAgLPOoHIz4pIkaW80SQsuAemh7oHHAw8iA=="],
+    "@alexgorbatchev/typescript-ai-policy": ["@alexgorbatchev/typescript-ai-policy@github:alexgorbatchev/typescript-ai-policy#bbc0d8e", { "dependencies": { "commander": "^15.0.0", "minimatch": "^10.2.6", "package-manager-detector": "^1.9.0" }, "peerDependencies": { "@typescript/native": "^7.0.2", "oxfmt": ">=0.49.0 <1.0.0", "oxlint": "^1.64.0", "typescript": ">=6.0.2" }, "optionalPeers": ["@typescript/native", "typescript"], "bin": { "typescript-ai-policy": "./dist/bin/typescript-ai-policy.js" } }, "alexgorbatchev-typescript-ai-policy-bbc0d8e", "sha512-B2aBb5WX67942uk/Y3EseNIGxmRzfWDhCmq9xNWWHRgOcxPApwvWz+wog8FwbXTse0+CTi+Medjd5axRKH7PhQ=="],
 
     "@anthropic-ai/claude-agent-sdk": ["@anthropic-ai/claude-agent-sdk@0.3.319", "", { "optionalDependencies": { "@anthropic-ai/claude-agent-sdk-darwin-arm64": "0.3.319", "@anthropic-ai/claude-agent-sdk-darwin-x64": "0.3.319", "@anthropic-ai/claude-agent-sdk-linux-arm64": "0.3.319", "@anthropic-ai/claude-agent-sdk-linux-arm64-musl": "0.3.319", "@anthropic-ai/claude-agent-sdk-linux-x64": "0.3.319", "@anthropic-ai/claude-agent-sdk-linux-x64-musl": "0.3.319", "@anthropic-ai/claude-agent-sdk-win32-arm64": "0.3.319", "@anthropic-ai/claude-agent-sdk-win32-x64": "0.3.319" }, "peerDependencies": { "@anthropic-ai/sdk": ">=0.93.0", "@modelcontextprotocol/sdk": "^1.29.0", "zod": "^4.0.0" } }, "sha512-7X+sh4uZv/u4OL4I4cQvMr9N3NM6FDiuyk829hFylgbrnNwVyiGElWEDWGuO26zwMIxmgpKdPoDILoFIHh1uwA=="],
 
@@ -629,7 +629,7 @@
 
     "ts-morph": ["ts-morph@28.0.0", "", { "dependencies": { "@ts-morph/common": "~0.29.0", "code-block-writer": "^13.0.3" } }, "sha512-Wp3tnZ2bzwxyTZMtgWVzXDfm7lB1Drz+y9DmmYH/L702PQhPyVrp3pkou3yIz4qjS14GY9kcpmLiOOMvl8oG1g=="],
 
-    "ts-unused": ["ts-unused@4.0.0", "", { "dependencies": { "ts-morph": "^28.0.0", "yargs": "18.2.0" }, "bin": { "ts-unused": "dist/cli.js" } }, "sha512-Ob2c9+aZTb/FrdPHh6GNZ5LZj2xwGlTCWLfsd3Bk2jCsmWp8cjzQQ8oB6cGeDD1JbPmLdeKEdldnNy+xiy9FiQ=="],
+    "ts-unused": ["ts-unused@github:alexgorbatchev/ts-unused#3bb89d0", { "dependencies": { "ts-morph": "^28.0.0", "yargs": "18.2.0" }, "bin": { "ts-unused": "dist/cli.js" } }, "alexgorbatchev-ts-unused-3bb89d0", "sha512-GPCo4/Jd8mWZ95KiDqs1OMuq7ZmYQMLliEgl4eWY3Ix9R3XjW++avkTRfTk/PlmxPx3l6cEwCxjlZmjcUeXCmQ=="],
 
     "type-is": ["type-is@2.1.0", "", { "dependencies": { "content-type": "^2.0.0", "media-typer": "^1.1.0", "mime-types": "^3.0.0" } }, "sha512-faYHw0anBbc/kWF3zFTEnxSFOAGUX9GFbOBthvDdLsIlEoWOFOtS0zgCiQYwIskL9iGXZL3kAXD8OoZ4GmMATA=="],
 
