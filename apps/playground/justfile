@@ -15,5 +15,15 @@ unused:
 
 test:
     bun test
+    just storybook-test
+
+storybook:
+    STORYBOOK_DISABLE_TELEMETRY=1 bun run storybook dev --host 127.0.0.1 --no-open
+
+storybook-build:
+    STORYBOOK_DISABLE_TELEMETRY=1 bun run storybook build --output-dir .tmp/storybook
+
+storybook-test:
+    STORYBOOK_DISABLE_TELEMETRY=1 bun run vitest run
 
 check: typecheck unused test

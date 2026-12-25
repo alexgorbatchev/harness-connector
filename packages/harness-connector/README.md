@@ -120,6 +120,12 @@ console.log(
 
 `ThreadOptions` takes `cwd`, `permissionMode` (`ask`, `acceptEdits`, `fullAccess`), and optional `model`, `effort`, and `resumeThreadId`.
 
+# Development
+
+Install workspace dependencies with `bun install`, then install Chromium for the playground's browser tests with
+`bun run --cwd apps/playground playwright install chromium`. Run `just check` for the complete validation suite or
+`just playground storybook` to open the playground component stories locally.
+
 # License
 
 MIT License (c) 2026 Alex Gorbatchev
