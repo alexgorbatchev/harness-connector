@@ -105,7 +105,12 @@ export function Sidebar({
             isUsageActive ? "bg-accent" : "",
           )}
         >
-          <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+          <span
+            className={cn(
+              "flex items-center gap-2 text-xs font-medium",
+              isUsageActive ? "text-foreground/75" : "text-muted-foreground",
+            )}
+          >
             <Icon icon={BarChart3} size="sm" />
             Usage limits
           </span>

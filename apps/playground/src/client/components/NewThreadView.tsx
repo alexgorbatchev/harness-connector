@@ -59,7 +59,12 @@ export function NewThreadView({ providers, defaultCwd, isLoading, onCreated }: N
                   <ProviderBadge provider={candidate} size="md" />
                   <span className="flex flex-col items-start leading-tight">
                     <span className="font-medium capitalize">{candidate}</span>
-                    <span className="text-[11px] text-muted-foreground">
+                    <span
+                      className={cn(
+                        "text-[11px]",
+                        provider === candidate ? "text-foreground/75" : "text-muted-foreground",
+                      )}
+                    >
                       {candidateStatus
                         ? [
                             candidateStatus.version ? `v${candidateStatus.version}` : null,
