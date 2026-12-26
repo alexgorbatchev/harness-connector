@@ -57,8 +57,10 @@
 
 # Installation
 
+The package is not on npm. Install a commit of its `package` branch, which holds only the published files:
+
 ```bash
-bun add @alexgorbatchev/harness-connector effect
+bun add "@alexgorbatchev/harness-connector@github:alexgorbatchev/harness-connector#$(git ls-remote https://github.com/alexgorbatchev/harness-connector refs/heads/package | cut -f1)" effect
 ```
 
 # Quick Start

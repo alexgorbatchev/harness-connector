@@ -18,6 +18,7 @@ Bun workspace for `@alexgorbatchev/harness-connector`, an Effect-based library t
 - Playground behind devhost: `devhost start` with `DEVHOST_DEV_EXT` set to the machine's host suffix (serves `https://t3chat${DEVHOST_DEV_EXT}`)
 - Playground without devhost: `just playground run` (port from `PORT`, default 4317)
 - Regenerate the Codex protocol types: `just connector codex-protocol`
+- Publish for apps: after pushing `main`, `just connector package-commit` pushes the packed package to the `package` branch and prints the SHA apps pin as `github:alexgorbatchev/harness-connector#<sha>`. Never rewrite or delete that branch.
 
 ## Layout
 
