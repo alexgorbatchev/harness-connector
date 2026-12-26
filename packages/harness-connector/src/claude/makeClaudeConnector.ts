@@ -20,6 +20,7 @@ import { childEnvironment } from "../internal/childEnvironment";
 import { answersToElicitationContent, elicitationSchemaToQuestions } from "../internal/elicitationQuestions";
 import { makeEventHub } from "../internal/eventHub";
 import { readExecutableVersion } from "../internal/readExecutableVersion";
+import { validateThreadOptions } from "../internal/validateThreadOptions";
 import type {
   AgentEvent,
   ApprovalDecision,
@@ -42,6 +43,7 @@ import {
   claudeToolResultText,
   claudeToolUseToItem,
   type ClaudeToolItem,
+  type ClaudeToolOutcome,
   completeClaudeToolItem,
 } from "./claudeToolItems";
 import { claudeUsageToUsageLimits, mergeClaudeRateLimitEvent } from "./claudeUsageToUsageLimits";
@@ -51,7 +53,7 @@ export type ClaudeConnectorOptions = {
   executablePath?: string;
   /** Extra environment for the CLI, e.g. `CLAUDE_CONFIG_DIR` for a second account. */
   env?: Record<string, string | undefined>;
-  /** Appended to the Claude Code system prompt. */
+  /** Appended to the Claude Code system prompt; ignored by threads that set `systemPrompt`. */
   appendSystemPrompt?: string;
   /** Starts a Claude session; defaults to the Agent SDK's `query`. Tests inject a scripted session here. */
   query?: ClaudeQuery;
@@ -91,6 +93,8 @@ type PendingInput = {
 
 type UsagePicker = (usage: ModelUsage) => number;
 
+const HTTP_TRANSPORT = "http";
+const UNFINISHED_TOOL: ClaudeToolOutcome = { output: "", isError: true };
 const CANCELLED_INPUT: UserInputResponse = { action: "cancel", answers: {} };
 const PROBE_TIMEOUT = "20 seconds";
 const EFFORTS: readonly ReasoningEffort[] = ["low", "medium", "high", "xhigh", "max"];
@@ -118,6 +122,31 @@ function sdkError(message: string, cause: unknown): ConnectorError {
 
 function mergeEnv(extra: Record<string, string | undefined> | undefined): Record<string, string | undefined> {
   return childEnvironment(Bun.env, extra);
+}
+
+/** The session options that follow from the sandboxing fields of `ThreadOptions`. */
+function threadSessionOptions(threadOptions: ThreadOptions, appendSystemPrompt: string | undefined): Options {
+  const mcpServers = Object.entries(threadOptions.mcpServers ?? {});
+  return {
+    systemPrompt: threadOptions.systemPrompt ?? {
+      type: "preset",
+      preset: "claude_code",
+      ...(appendSystemPrompt ? { append: appendSystemPrompt } : {}),
+    },
+    ...(mcpServers.length > 0
+      ? {
+          mcpServers: Object.fromEntries(
+            mcpServers.map(([name, server]) => [
+              name,
+              { type: HTTP_TRANSPORT, url: server.url, ...(server.headers ? { headers: server.headers } : {}) },
+            ]),
+          ),
+        }
+      : {}),
+    ...(threadOptions.builtInTools === "none" ? { tools: [] } : {}),
+    ...(threadOptions.isolated ? { settingSources: [], strictMcpConfig: true } : {}),
+    ...(threadOptions.persist === false ? { persistSession: false } : {}),
+  };
 }
 
 function isEffort(value: string): value is ReasoningEffort {
@@ -255,6 +284,8 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
   const startThread = Effect.fn("claude.startThread")(function* (threadOptions: ThreadOptions) {
     const executablePath = resolveExecutable();
     if (!executablePath) return yield* Effect.fail(notInstalled());
+    yield* validateThreadOptions("claude", threadOptions);
+    const mcpServerNames = Object.keys(threadOptions.mcpServers ?? {});
     const scope = yield* Effect.scope;
     const hub = yield* makeEventHub;
     const input = yield* Queue.unbounded<SDKUserMessage, Cause.Done>();
@@ -388,11 +419,7 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
       allowDangerouslySkipPermissions: threadOptions.permissionMode === "fullAccess",
       canUseTool,
       onElicitation,
-      systemPrompt: {
-        type: "preset",
-        preset: "claude_code",
-        ...(options.appendSystemPrompt ? { append: options.appendSystemPrompt } : {}),
-      },
+      ...threadSessionOptions(threadOptions, options.appendSystemPrompt),
       ...(threadOptions.resumeThreadId ? { resume: threadOptions.resumeThreadId } : { sessionId: threadId }),
       ...(threadOptions.model ? { model: threadOptions.model } : {}),
       ...(threadOptions.effort ? { effort: threadOptions.effort } : {}),
@@ -500,7 +527,7 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
               } else if (block.type === "tool_use") {
                 const toolInput: Record<string, unknown> =
                   typeof block.input === "object" && block.input !== null ? { ...block.input } : {};
-                const item = claudeToolUseToItem(block.id, block.name, toolInput);
+                const item = claudeToolUseToItem(block.id, block.name, toolInput, mcpServerNames);
                 toolItems.set(block.id, item);
                 yield* hub.publish({ type: "item.started", turnId, item });
               }
@@ -515,11 +542,12 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
               const started = toolItems.get(block.tool_use_id);
               if (!started) continue;
               toolItems.delete(block.tool_use_id);
-              const item = completeClaudeToolItem(
-                started,
-                claudeToolResultText(block.content),
-                block.is_error === true,
-              );
+              const item = completeClaudeToolItem(started, {
+                output: claudeToolResultText(block.content),
+                isError: block.is_error === true,
+                content: block.content,
+                toolUseResult: message.tool_use_result,
+              });
               yield* hub.publish({ type: "item.completed", turnId, item });
             }
             return;
@@ -549,7 +577,11 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
               pendingSteers -= 1;
               if (isSteerAbort) {
                 for (const [id, item] of toolItems) {
-                  yield* hub.publish({ type: "item.completed", turnId, item: completeClaudeToolItem(item, "", true) });
+                  yield* hub.publish({
+                    type: "item.completed",
+                    turnId,
+                    item: completeClaudeToolItem(item, UNFINISHED_TOOL),
+                  });
                   toolItems.delete(id);
                 }
               }
@@ -557,7 +589,11 @@ export function makeClaudeConnector(options: ClaudeConnectorOptions = {}): IAgen
             }
             pendingSteers = 0;
             for (const [id, item] of toolItems) {
-              yield* hub.publish({ type: "item.completed", turnId, item: completeClaudeToolItem(item, "", true) });
+              yield* hub.publish({
+                type: "item.completed",
+                turnId,
+                item: completeClaudeToolItem(item, UNFINISHED_TOOL),
+              });
               toolItems.delete(id);
             }
             const isSuccess = message.subtype === "success";

@@ -64,10 +64,49 @@ describe("mapCodexItem", () => {
       kind: "toolCall",
       id: "t",
       name: "docs.search",
+      server: "docs",
+      tool: "search",
       input: { q: "x" },
       output: "boom",
+      result: null,
+      error: "boom",
       status: "failed",
     });
+  });
+
+  it("carries an MCP tool's content blocks and structured content", () => {
+    const result = { content: [{ type: "text", text: "sum is 5" }], structuredContent: { sum: 5 }, _meta: null };
+    const item = mapCodexItem(
+      { type: "mcpToolCall", id: "t2", server: "omi", tool: "add", arguments: { a: 2 }, status: "completed", result },
+      true,
+    );
+
+    expect(item).toEqual({
+      kind: "toolCall",
+      id: "t2",
+      name: "omi.add",
+      server: "omi",
+      tool: "add",
+      input: { a: 2 },
+      output: JSON.stringify(result, null, 2),
+      result: { content: [{ type: "text", text: "sum is 5" }], structuredContent: { sum: 5 } },
+      error: null,
+      status: "completed",
+    });
+  });
+
+  it("leaves the result empty while an MCP call runs and for dynamic tools", () => {
+    const running = mapCodexItem(
+      { type: "mcpToolCall", id: "t3", server: "omi", tool: "add", status: "inProgress" },
+      false,
+    );
+    const dynamic = mapCodexItem(
+      { type: "dynamicToolCall", id: "t4", tool: "lookup", status: "completed", result: "plain" },
+      true,
+    );
+
+    expect(running).toMatchObject({ server: "omi", tool: "add", result: null, error: null, status: "inProgress" });
+    expect(dynamic).toMatchObject({ name: "lookup", server: null, tool: "lookup", result: null, output: "plain" });
   });
 
   it("skips item types the shared model does not show", () => {

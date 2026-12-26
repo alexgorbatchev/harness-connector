@@ -3,7 +3,7 @@ import { Effect, Fiber, Option, Stream } from "effect";
 
 import type { AgentEvent } from "../../types";
 import { makeCodexConnector } from "../makeCodexConnector";
-import { createFakeCodex, type FakeCodex } from "./helpers";
+import { answerApprovals, createFakeCodex, type FakeCodex } from "./helpers";
 
 describe("makeCodexConnector", () => {
   let fake: FakeCodex;
@@ -326,5 +326,309 @@ describe("makeCodexConnector URL elicitations", () => {
       },
       { type: "input.completed", requestId: "codex:904" },
     ]);
+  });
+});
+
+describe("makeCodexConnector sandboxed threads", () => {
+  let fake: FakeCodex;
+
+  beforeEach(async () => {
+    fake = await createFakeCodex();
+  });
+
+  afterEach(async () => {
+    await fake.cleanup();
+  });
+
+  const paramsOf = async (method: string): Promise<unknown> => {
+    const requests = await fake.requests();
+    return requests.find((request) => request.method === method)?.params;
+  };
+
+  it("sends MCP servers as config overrides, the system prompt as base instructions, and an ephemeral flag", async () => {
+    const connector = makeCodexConnector({ executablePath: fake.executablePath });
+
+    await Effect.runPromise(
+      connector
+        .startThread({
+          cwd: "/tmp",
+          permissionMode: "ask",
+          mcpServers: {
+            omi: { url: "https://mcp.example.com/mcp", headers: { Authorization: "Bearer t" } },
+            plain: { url: "https://plain.example.com/mcp" },
+          },
+          persist: false,
+          systemPrompt: "You are Omi.",
+        })
+        .pipe(Effect.scoped),
+    );
+
+    expect(await paramsOf("thread/start")).toEqual({
+      cwd: "/tmp",
+      approvalPolicy: "untrusted",
+      sandbox: "workspace-write",
+      config: {
+        "mcp_servers.omi": { url: "https://mcp.example.com/mcp", http_headers: { Authorization: "Bearer t" } },
+        "mcp_servers.plain": { url: "https://plain.example.com/mcp" },
+      },
+      baseInstructions: "You are Omi.",
+      ephemeral: true,
+    });
+  });
+
+  it("sends only the permission settings by default", async () => {
+    const connector = makeCodexConnector({ executablePath: fake.executablePath });
+
+    await Effect.runPromise(connector.startThread({ cwd: "/tmp", permissionMode: "fullAccess" }).pipe(Effect.scoped));
+
+    expect(await paramsOf("thread/start")).toEqual({
+      cwd: "/tmp",
+      approvalPolicy: "never",
+      sandbox: "danger-full-access",
+    });
+  });
+
+  it("applies MCP servers and the system prompt when resuming, without an ephemeral flag", async () => {
+    const connector = makeCodexConnector({ executablePath: fake.executablePath });
+
+    const threadId = await Effect.runPromise(
+      connector
+        .startThread({
+          cwd: "/tmp",
+          permissionMode: "acceptEdits",
+          resumeThreadId: "thread-9",
+          mcpServers: { omi: { url: "https://mcp.example.com/mcp" } },
+          systemPrompt: "You are Omi.",
+        })
+        .pipe(
+          Effect.map((thread) => thread.threadId),
+          Effect.scoped,
+        ),
+    );
+
+    expect(threadId).toBe("thread-9");
+    expect(await paramsOf("thread/resume")).toEqual({
+      threadId: "thread-9",
+      excludeTurns: true,
+      cwd: "/tmp",
+      approvalPolicy: "on-request",
+      sandbox: "workspace-write",
+      config: { "mcp_servers.omi": { url: "https://mcp.example.com/mcp" } },
+      baseInstructions: "You are Omi.",
+    });
+  });
+
+  it.each([
+    [{ builtInTools: "none" as const }, 'Codex does not support `builtInTools: "none"`'],
+    [{ isolated: true }, "Codex does not support `isolated`"],
+    [{ persist: false, resumeThreadId: "thread-9" }, "A thread that is not persisted cannot resume another thread"],
+    [{ mcpServers: { "bad.name": { url: "https://x" } } }, 'MCP server name "bad.name"'],
+  ])("rejects %o before starting the app-server", async (extra, message) => {
+    const connector = makeCodexConnector({ executablePath: fake.executablePath });
+
+    const error = await Effect.runPromise(
+      Effect.flip(connector.startThread({ cwd: "/tmp", permissionMode: "ask", ...extra })).pipe(Effect.scoped),
+    );
+
+    expect(error.reason).toBe("request");
+    expect(error.message).toStartWith(message);
+    expect(await fake.requests()).toEqual([]);
+  });
+
+  it("reports an MCP tool call with its server, tool, arguments, and structured result", async () => {
+    const connector = makeCodexConnector({ executablePath: fake.executablePath });
+
+    const events = await Effect.runPromise(
+      Effect.gen(function* () {
+        const thread = yield* connector.startThread({ cwd: "/tmp", permissionMode: "ask" });
+        const stream = yield* thread.subscribe;
+        const collector = yield* stream.pipe(
+          Stream.takeUntil((event) => event.type === "turn.completed"),
+          Stream.filter((event) => event.type === "item.completed"),
+          Stream.runCollect,
+          Effect.forkChild,
+        );
+        yield* thread.sendMessage({ text: "mcp" });
+        return yield* Fiber.join(collector);
+      }).pipe(Effect.scoped),
+    );
+
+    const result = { content: [{ type: "text", text: "sum is 5" }], structuredContent: { sum: 5 }, _meta: null };
+    expect(events).toEqual([
+      {
+        type: "item.completed",
+        turnId: "turn-m",
+        item: {
+          kind: "toolCall",
+          id: "mcp-1",
+          name: "omi.add",
+          server: "omi",
+          tool: "add",
+          input: { a: 2, b: 3 },
+          output: JSON.stringify(result, null, 2),
+          result: { content: [{ type: "text", text: "sum is 5" }], structuredContent: { sum: 5 } },
+          error: null,
+          status: "completed",
+        },
+      },
+    ]);
+  });
+});
+
+describe("makeCodexConnector probes", () => {
+  let fake: FakeCodex;
+
+  beforeEach(async () => {
+    fake = await createFakeCodex();
+  });
+
+  afterEach(async () => {
+    await fake.cleanup();
+  });
+
+  it("reports the version, signed-in account, and visible models", async () => {
+    const connector = makeCodexConnector({ executablePath: fake.executablePath });
+
+    const status = await Effect.runPromise(connector.getStatus);
+
+    expect(status).toEqual({
+      provider: "codex",
+      installed: true,
+      version: "0.180.0",
+      executablePath: fake.executablePath,
+      auth: { status: "authenticated", email: "dev@example.com", planLabel: "ChatGPT Pro", method: "chatgpt" },
+      models: [
+        { id: "gpt-test", label: "GPT Test", description: "Default", isDefault: true, reasoningEfforts: ["low"] },
+      ],
+      message: null,
+    });
+  });
+
+  it("reads usage limits from the app-server", async () => {
+    const connector = makeCodexConnector({ executablePath: fake.executablePath });
+
+    const limits = await Effect.runPromise(connector.getUsageLimits);
+
+    expect(limits).toMatchObject({
+      provider: "codex",
+      available: true,
+      planLabel: "ChatGPT Pro",
+      windows: [{ id: "primary", usedPercent: 40 }],
+    });
+  });
+
+  it("reports a probe that cannot start the app-server", async () => {
+    const connector = makeCodexConnector({ executablePath: "/nonexistent/codex" });
+
+    const status = await Effect.runPromise(connector.getStatus);
+
+    expect(status).toMatchObject({ installed: true, version: null, auth: { status: "unknown" } });
+    expect(status.message).toStartWith("Codex app-server probe failed:");
+  });
+});
+
+describe("makeCodexConnector turn notifications", () => {
+  let fake: FakeCodex;
+
+  beforeEach(async () => {
+    fake = await createFakeCodex();
+  });
+
+  afterEach(async () => {
+    await fake.cleanup();
+  });
+
+  it("relays plans, token usage, limits, errors, and file and permission approvals", async () => {
+    const connector = makeCodexConnector({ executablePath: fake.executablePath });
+
+    const events = await Effect.runPromise(
+      Effect.gen(function* () {
+        const thread = yield* connector.startThread({ cwd: "/tmp", permissionMode: "ask" });
+        const stream = yield* thread.subscribe;
+        const approvals = yield* thread.subscribe;
+        const collector = yield* stream.pipe(
+          Stream.takeUntil((event) => event.type === "turn.completed"),
+          Stream.runCollect,
+          Effect.forkChild,
+        );
+        yield* answerApprovals(thread, approvals, ["accept", "acceptForSession"]).pipe(Effect.forkChild);
+        const missing = yield* Effect.flip(thread.respondToInput("codex:missing", { action: "cancel", answers: {} }));
+        expect(missing.reason).toBe("unknownInputRequest");
+        yield* thread.sendMessage({ text: "extras" });
+        return yield* Fiber.join(collector);
+      }).pipe(Effect.scoped),
+    );
+
+    expect(events.map((event) => event.type)).toEqual([
+      "turn.started",
+      "item.started",
+      "item.updated",
+      "tokens.updated",
+      "limits.updated",
+      "error",
+      "approval.requested",
+      "approval.resolved",
+      "item.completed",
+      "approval.requested",
+      "approval.resolved",
+      "item.completed",
+      "turn.completed",
+    ]);
+    expect(events).toContainEqual({
+      type: "item.updated",
+      turnId: "turn-x",
+      item: {
+        kind: "plan",
+        id: "plan:turn-x",
+        explanation: "Plan",
+        steps: [
+          { step: "look", status: "completed" },
+          { step: "fix", status: "inProgress" },
+        ],
+      },
+    });
+    expect(events).toContainEqual({
+      type: "tokens.updated",
+      turnId: "turn-x",
+      usage: {
+        inputTokens: 20,
+        cachedInputTokens: 5,
+        cacheWriteInputTokens: 0,
+        outputTokens: 10,
+        reasoningOutputTokens: 2,
+        totalTokens: 30,
+        contextTokens: 30,
+        contextWindow: 1000,
+      },
+    });
+    expect(events).toContainEqual({ type: "error", message: "stream reset", willRetry: true });
+    expect(events).toContainEqual({
+      type: "approval.requested",
+      request: {
+        requestId: "codex:905",
+        turnId: "turn-x",
+        itemId: "patch-1",
+        kind: "fileChange",
+        title: "Apply file changes",
+        detail: "Write access to /repo",
+        reason: null,
+      },
+    });
+    expect(events).toContainEqual({
+      type: "item.completed",
+      turnId: "turn-x",
+      item: { kind: "assistantMessage", id: "echo-905", text: '{"decision":"accept"}', status: "completed" },
+    });
+    expect(events).toContainEqual({
+      type: "item.completed",
+      turnId: "turn-x",
+      item: {
+        kind: "assistantMessage",
+        id: "echo-906",
+        text: '{"permissions":{"network":true},"scope":"session"}',
+        status: "completed",
+      },
+    });
+    expect(events.at(-1)).toMatchObject({ type: "turn.completed", status: "failed", error: "gave up" });
   });
 });

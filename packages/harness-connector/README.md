@@ -10,6 +10,7 @@
 - **Live usage limits**: Reads session and weekly limit windows on demand and streams updates during turns.
 - **Token history**: Aggregates daily token usage per model from the CLIs' local transcripts.
 - **Resumable threads**: Every thread has a provider-native id that resumes the same conversation later.
+- **Sandboxed chat threads**: A thread can get its own HTTP MCP servers, a custom system prompt, and no transcript on disk; on Claude it can also drop every built-in tool and ignore the user's settings, leaving an agent whose only tools are the MCP servers you pass.
 
 # How It Works
 
@@ -22,7 +23,20 @@
 
 # How it Really Works
 
-- **Claude** runs through `@anthropic-ai/claude-agent-sdk`, which spawns the `claude` binary found on `PATH` and loads the same user, project, and local settings as the interactive CLI (hooks, permission rules, `CLAUDE.md`, MCP servers).
+- **Claude** runs through `@anthropic-ai/claude-agent-sdk`, which spawns the `claude` binary found on `PATH` and loads the same user, project, and local settings as the interactive CLI (hooks, permission rules, `CLAUDE.md`, MCP servers). `isolated: true` passes `settingSources: []` and `strictMcpConfig: true`, so none of those load and only the thread's `mcpServers` connect.
+- **Sandboxed thread options** map to each CLI as follows:
+
+  | Option                 | Claude                                        | Codex                                                          |
+  | :--------------------- | :-------------------------------------------- | :------------------------------------------------------------- |
+  | `mcpServers`           | SDK `mcpServers` entries with `type: "http"`  | `config` overrides `mcp_servers.<name>.url` and `http_headers` |
+  | `builtInTools: "none"` | SDK `tools: []`                               | Rejected: app-server cannot remove every built-in tool         |
+  | `isolated: true`       | `settingSources: []`, `strictMcpConfig: true` | Rejected: app-server always loads `$CODEX_HOME/config.toml`    |
+  | `persist: false`       | `persistSession: false`                       | `thread/start` with `ephemeral: true`                          |
+  | `systemPrompt`         | `systemPrompt` as a plain string              | `baseInstructions`                                             |
+
+  Rejected options and `persist: false` combined with `resumeThreadId` fail `startThread` with a `ConnectorError` whose `reason` is `request`, before any CLI process starts. A thread's `systemPrompt` replaces the Claude Code preset, so the connector's `appendSystemPrompt` does not apply to it. Codex merges a thread's `mcpServers` with the servers in the user's config.
+
+- **MCP tool calls** arrive as `toolCall` items with `server`, `tool`, `input` (the arguments), `output` (text), `result`, and `error`. `result` holds the MCP `content` blocks and `structuredContent` once the call succeeds; `error` holds the message when it fails. Claude reports only what it gave the model: when a tool returns structured content, `content` is that JSON as text rather than the tool's own text blocks. Built-in Claude tools that map to `toolCall` have `server: null` and `result: null`.
 - **Codex** runs as `codex app-server`, one process per thread, speaking newline-delimited JSON-RPC over stdio. Request parameters are typed from the protocol that `codex app-server generate-ts` emits; responses and notifications are decoded field by field, so fields a newer CLI adds are ignored rather than breaking decoding.
 - Child processes inherit the host environment except the session markers a parent Claude Code session sets (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, its messaging socket, and similar), so a host app launched from inside Claude Code does not attach its agents to that session. Pass `env` to point at another account, for example `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
 - Permission modes map to each CLI's own controls: `ask` uses Claude's `default` mode and Codex's `untrusted` approval policy with a workspace-write sandbox; `acceptEdits` uses `acceptEdits` and `on-request`; `fullAccess` uses `bypassPermissions` and `never` with no sandbox.
@@ -118,7 +132,20 @@ console.log(
 | `query`                        | `ClaudeQuery`                         | Agent SDK `query`             | Claude only: starts the session; inject a scripted session in tests |
 | `clientName` / `clientVersion` | `string`                              | `harness_connector` / `0.1.0` | Codex only: client identity sent in `initialize`                    |
 
-`ThreadOptions` takes `cwd`, `permissionMode` (`ask`, `acceptEdits`, `fullAccess`), and optional `model`, `effort`, and `resumeThreadId`.
+`ThreadOptions`:
+
+| Option           | Type                                                                | Default     | Description                                                                                          |
+| :--------------- | :------------------------------------------------------------------ | :---------- | :--------------------------------------------------------------------------------------------------- |
+| `cwd`            | `string`                                                            | required    | Working directory of the session                                                                     |
+| `permissionMode` | `"ask" \| "acceptEdits" \| "fullAccess"`                            | required    | Approval and sandbox policy                                                                          |
+| `model`          | `string`                                                            | CLI default | Model id                                                                                             |
+| `effort`         | `ReasoningEffort`                                                   | CLI default | Reasoning effort                                                                                     |
+| `resumeThreadId` | `string`                                                            | none        | Provider thread id to resume                                                                         |
+| `mcpServers`     | `Record<string, { url: string; headers?: Record<string, string> }>` | none        | Streamable-HTTP MCP servers for this thread; names may contain only letters, digits, `_`, and `-`    |
+| `builtInTools`   | `"default" \| "none"`                                               | `default`   | `none` removes every built-in tool so only MCP tools remain; Claude only                             |
+| `isolated`       | `boolean`                                                           | `false`     | Loads no user, project, or local settings and no MCP servers besides `mcpServers`; Claude only       |
+| `persist`        | `boolean`                                                           | `true`      | `false` writes no session transcript to disk; the thread cannot be resumed and cannot resume another |
+| `systemPrompt`   | `string`                                                            | CLI preset  | Replaces the provider's default coding system prompt for this thread                                 |
 
 # Development
 

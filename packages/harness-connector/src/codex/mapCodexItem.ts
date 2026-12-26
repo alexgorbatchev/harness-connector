@@ -1,4 +1,4 @@
-import type { FileChangeKind, ItemStatus, ThreadItem } from "../types";
+import type { FileChangeKind, ItemStatus, ThreadItem, ToolCallResult } from "../types";
 import type { CodexThreadItem } from "./codexSchemas";
 
 function toItemStatus(status: string | undefined, isCompleted: boolean): ItemStatus {
@@ -15,6 +15,15 @@ function stringifyJson(value: unknown): string {
   if (value === undefined || value === null) return "";
   if (typeof value === "string") return value;
   return JSON.stringify(value, null, 2);
+}
+
+/** Reads an MCP `CallToolResult` (`{ content, structuredContent }`); anything else is not a result. */
+function toolCallResult(result: unknown): ToolCallResult | null {
+  if (typeof result !== "object" || result === null || !("content" in result) || !Array.isArray(result.content)) {
+    return null;
+  }
+  const structured = "structuredContent" in result ? (result.structuredContent ?? null) : null;
+  return { content: result.content, structuredContent: structured };
 }
 
 function userInputText(content: unknown): string {
@@ -71,15 +80,21 @@ export function mapCodexItem(item: CodexThreadItem, isCompleted: boolean): Threa
         status: toItemStatus(item.status, isCompleted),
       };
     case "mcpToolCall":
-    case "dynamicToolCall":
+    case "dynamicToolCall": {
+      const error = item.error?.message ?? null;
       return {
         kind: "toolCall",
         id,
         name: [item.server, item.tool].filter(Boolean).join("."),
+        server: item.type === "mcpToolCall" ? (item.server ?? null) : null,
+        tool: item.tool ?? "",
         input: item.arguments ?? null,
-        output: item.error?.message ?? stringifyJson(item.result),
+        output: error ?? stringifyJson(item.result),
+        result: error === null ? toolCallResult(item.result) : null,
+        error,
         status: toItemStatus(item.status, isCompleted),
       };
+    }
     case "webSearch":
       return { kind: "webSearch", id, query: item.query ?? "", status: isCompleted ? "completed" : "inProgress" };
     case "plan":

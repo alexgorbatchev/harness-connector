@@ -58,12 +58,30 @@ export type FileChangeItem = {
   status: ItemStatus;
 };
 
+/** What an MCP tool returned, as the provider reports it. */
+export type ToolCallResult = {
+  /** MCP content blocks (`text`, `image`, `resource`, …); Claude reports only the text it gave the model. */
+  content: unknown[];
+  /** The tool's `structuredContent`, or null when it returned none. */
+  structuredContent: unknown;
+};
+
 export type ToolCallItem = {
   kind: "toolCall";
   id: string;
+  /** Display name: `server.tool` for Codex MCP tools, the provider's tool name otherwise (`mcp__server__tool` on Claude). */
   name: string;
+  /** MCP server name; null for tools that do not come from an MCP server. */
+  server: string | null;
+  /** Tool name without the server prefix. */
+  tool: string;
   input: unknown;
+  /** Result text, or the error message when the call failed. */
   output: string;
+  /** Set when an MCP tool call succeeded. */
+  result: ToolCallResult | null;
+  /** Set when the call failed. */
+  error: string | null;
   status: ItemStatus;
 };
 
@@ -239,12 +257,31 @@ export type ProviderStatus = {
   message: string | null;
 };
 
+/** A streamable-HTTP MCP server. */
+export type McpServerOptions = {
+  url: string;
+  /** Sent with every request to the server, e.g. `Authorization`. */
+  headers?: Record<string, string>;
+};
+
+export type BuiltInTools = "default" | "none";
+
 export type ThreadOptions = {
   cwd: string;
   model?: string;
   effort?: ReasoningEffort;
   permissionMode: PermissionMode;
   resumeThreadId?: string;
+  /** Streamable-HTTP MCP servers for this thread, keyed by server name (letters, digits, `_` and `-`). */
+  mcpServers?: Record<string, McpServerOptions>;
+  /** `none` removes every built-in tool so only MCP tools remain. Claude only; Codex rejects it. Defaults to `default`. */
+  builtInTools?: BuiltInTools;
+  /** Loads no user, project, or local settings and no MCP servers besides `mcpServers`. Claude only; Codex rejects it. */
+  isolated?: boolean;
+  /** False writes no session transcript to disk; such a thread cannot be resumed. Defaults to true. */
+  persist?: boolean;
+  /** Replaces the provider's default coding system prompt for this thread. */
+  systemPrompt?: string;
 };
 
 export type TurnInput = {

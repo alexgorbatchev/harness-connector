@@ -6,6 +6,7 @@ import type { IAgentThread } from "../IAgentThread";
 import { answersToElicitationContent, elicitationSchemaToQuestions } from "../internal/elicitationQuestions";
 import { makeEventHub } from "../internal/eventHub";
 import { readExecutableVersion } from "../internal/readExecutableVersion";
+import { validateThreadOptions } from "../internal/validateThreadOptions";
 import type {
   ApprovalDecision,
   ApprovalKind,
@@ -52,6 +53,8 @@ import { makeCodexRpcClient } from "./makeCodexRpcClient";
 import { mapCodexItem } from "./mapCodexItem";
 import type { AskForApproval } from "./protocol/v2/AskForApproval";
 import type { SandboxMode } from "./protocol/v2/SandboxMode";
+import type { ThreadResumeParams } from "./protocol/v2/ThreadResumeParams";
+import type { ThreadStartParams } from "./protocol/v2/ThreadStartParams";
 
 export type CodexConnectorOptions = {
   /** Defaults to `codex` on PATH. */
@@ -66,6 +69,14 @@ type PermissionPolicy = {
   approvalPolicy: AskForApproval;
   sandbox: SandboxMode;
 };
+
+/** The thread settings `thread/start` and `thread/resume` share. */
+type CommonThreadParams = Pick<
+  ThreadStartParams & ThreadResumeParams,
+  "cwd" | "approvalPolicy" | "sandbox" | "model" | "config" | "baseInstructions"
+>;
+
+type McpConfigOverrides = NonNullable<ThreadStartParams["config"]>;
 
 type ApprovalFields = {
   turnId: string;
@@ -139,6 +150,41 @@ function permissionPolicy(mode: PermissionMode): PermissionPolicy {
   if (mode === "fullAccess") return { approvalPolicy: "never", sandbox: "danger-full-access" };
   if (mode === "acceptEdits") return { approvalPolicy: "on-request", sandbox: "workspace-write" };
   return { approvalPolicy: "untrusted", sandbox: "workspace-write" };
+}
+
+function unsupported(option: string, reason: string): ConnectorError {
+  return new ConnectorError({
+    provider: "codex",
+    reason: "request",
+    message: `Codex does not support \`${option}\`: ${reason}`,
+  });
+}
+
+/** Options Codex app-server has no way to honor; failing beats silently running an unsandboxed thread. */
+function rejectUnsupported(threadOptions: ThreadOptions): Effect.Effect<void, ConnectorError> {
+  if (threadOptions.builtInTools === "none") {
+    return Effect.fail(
+      unsupported('builtInTools: "none"', "app-server has no setting that removes every built-in tool."),
+    );
+  }
+  if (threadOptions.isolated) {
+    return Effect.fail(
+      unsupported("isolated", "app-server always loads $CODEX_HOME/config.toml and trusted project config."),
+    );
+  }
+  return Effect.void;
+}
+
+/** `mcp_servers.<name>` config overrides; app-server applies them like `-c` dotted keys. */
+function mcpConfigOverrides(threadOptions: ThreadOptions): McpConfigOverrides | null {
+  const servers = Object.entries(threadOptions.mcpServers ?? {});
+  if (servers.length === 0) return null;
+  return Object.fromEntries(
+    servers.map(([name, server]) => [
+      `mcp_servers.${name}`,
+      { url: server.url, ...(server.headers ? { http_headers: server.headers } : {}) },
+    ]),
+  );
 }
 
 function notInstalled(): ConnectorError {
@@ -230,22 +276,28 @@ export function makeCodexConnector(options: CodexConnectorOptions = {}): IAgentC
   const startThread = Effect.fn("codex.startThread")(function* (threadOptions: ThreadOptions) {
     const executablePath = resolveExecutable();
     if (!executablePath) return yield* Effect.fail(notInstalled());
+    yield* validateThreadOptions("codex", threadOptions);
+    yield* rejectUnsupported(threadOptions);
     const scope = yield* Effect.scope;
     const client = yield* openClient(executablePath, threadOptions.cwd);
     const policy = permissionPolicy(threadOptions.permissionMode);
-    const common = {
+    const config = mcpConfigOverrides(threadOptions);
+    const common: CommonThreadParams = {
       cwd: threadOptions.cwd,
       approvalPolicy: policy.approvalPolicy,
       sandbox: policy.sandbox,
       ...(threadOptions.model ? { model: threadOptions.model } : {}),
+      ...(config ? { config } : {}),
+      ...(threadOptions.systemPrompt !== undefined ? { baseInstructions: threadOptions.systemPrompt } : {}),
+    };
+    const resumeParams = (threadId: string): ThreadResumeParams => ({ threadId, excludeTurns: true, ...common });
+    const startParams: ThreadStartParams = {
+      ...common,
+      ...(threadOptions.persist === false ? { ephemeral: true } : {}),
     };
     const started = threadOptions.resumeThreadId
-      ? yield* client.request(
-          "thread/resume",
-          { threadId: threadOptions.resumeThreadId, excludeTurns: true, ...common },
-          CodexThreadResponse,
-        )
-      : yield* client.request("thread/start", common, CodexThreadResponse);
+      ? yield* client.request("thread/resume", resumeParams(threadOptions.resumeThreadId), CodexThreadResponse)
+      : yield* client.request("thread/start", startParams, CodexThreadResponse);
     const threadId = started.thread.id;
     const hub = yield* makeEventHub;
     const approvals = new Map<string, PendingApproval>();

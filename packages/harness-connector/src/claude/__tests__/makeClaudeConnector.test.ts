@@ -1,12 +1,16 @@
 import { describe, expect, it } from "bun:test";
 
-import type { PermissionResult, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { Option } from "effect";
+import type { Options, PermissionResult, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { Effect, Option } from "effect";
 
+import type { ThreadOptions } from "../../types";
+import { makeClaudeConnector } from "../makeClaudeConnector";
 import {
   assistant,
   callCanUseTool,
   callOnElicitation,
+  completedToolCalls,
+  createFakeClaudeQuery,
   elicitationComplete,
   messageStart,
   normalizeTurnIds,
@@ -300,5 +304,126 @@ describe("makeClaudeConnector", () => {
         sessionCostUsd: 0.1,
       }),
     );
+  });
+});
+
+const SANDBOX_KEYS = ["systemPrompt", "mcpServers", "tools", "settingSources", "strictMcpConfig", "persistSession"];
+
+/** Starts a thread, returns the sandboxing part of the SDK options it built, and finishes the session. */
+async function sandboxOptions(threadOptions: Partial<ThreadOptions>, appendSystemPrompt: string) {
+  let captured: Options | null = null;
+  const connector = makeClaudeConnector({
+    executablePath: "/bin/true",
+    appendSystemPrompt,
+    query: createFakeClaudeQuery(async (session) => {
+      captured = session.options;
+    }),
+  });
+  await Effect.runPromise(
+    connector.startThread({ cwd: "/tmp", permissionMode: "ask", ...threadOptions }).pipe(Effect.scoped),
+  );
+  const options: Options = captured ?? {};
+  return Object.fromEntries(Object.entries(options).filter(([key]) => SANDBOX_KEYS.includes(key)));
+}
+
+describe("makeClaudeConnector sandboxed threads", () => {
+  it("maps HTTP MCP servers, no built-in tools, isolation, no persistence, and a custom system prompt", async () => {
+    const options = await sandboxOptions(
+      {
+        mcpServers: {
+          omi: { url: "https://mcp.example.com/mcp", headers: { Authorization: "Bearer t" } },
+          plain: { url: "https://plain.example.com/mcp" },
+        },
+        builtInTools: "none",
+        isolated: true,
+        persist: false,
+        systemPrompt: "You are Omi.",
+      },
+      "ignored",
+    );
+
+    expect(options).toEqual({
+      systemPrompt: "You are Omi.",
+      mcpServers: {
+        omi: { type: "http", url: "https://mcp.example.com/mcp", headers: { Authorization: "Bearer t" } },
+        plain: { type: "http", url: "https://plain.example.com/mcp" },
+      },
+      tools: [],
+      settingSources: [],
+      strictMcpConfig: true,
+      persistSession: false,
+    });
+  });
+
+  it("keeps the Claude Code preset, its append, and the SDK defaults when no sandbox option is set", async () => {
+    const options = await sandboxOptions({ builtInTools: "default", isolated: false, persist: true }, "Be terse.");
+
+    expect(options).toEqual({ systemPrompt: { type: "preset", preset: "claude_code", append: "Be terse." } });
+  });
+
+  it.each([
+    [{ persist: false, resumeThreadId: "session-9" }, "A thread that is not persisted cannot resume another thread"],
+    [{ mcpServers: { "bad name": { url: "https://x" } } }, 'MCP server name "bad name"'],
+  ])("rejects %o before starting a session", async (extra, message) => {
+    let started = false;
+    const connector = makeClaudeConnector({
+      executablePath: "/bin/true",
+      query: createFakeClaudeQuery(async () => {
+        started = true;
+      }),
+    });
+
+    const error = await Effect.runPromise(
+      Effect.flip(connector.startThread({ cwd: "/tmp", permissionMode: "ask", ...extra })).pipe(Effect.scoped),
+    );
+
+    expect(error.reason).toBe("request");
+    expect(error.message).toStartWith(message);
+    expect(started).toBe(false);
+  });
+
+  it("reports an MCP tool call with its server, tool, arguments, and structured result", async () => {
+    const events = await runFakeThread(
+      async (session) => {
+        await session.nextPrompt();
+        session.emit(assistant("msg_1", [toolUseBlock("toolu_1", "mcp__omi__add", { a: 2, b: 3 })]));
+        session.emit(
+          toolResult("toolu_1", '{"sum":5}', false, { content: '{"sum":5}', structuredContent: { sum: 5 } }),
+        );
+        session.emit(assistant("msg_2", [toolUseBlock("toolu_2", "mcp__omi__explode", {})]));
+        session.emit(toolResult("toolu_2", "kaboom", true, "Error: kaboom"));
+        session.emit(resultSuccess({ totalCostUsd: 0, inputTokens: 1, outputTokens: 1 }));
+      },
+      {},
+      1,
+      { mcpServers: { omi: { url: "https://mcp.example.com/mcp" } }, builtInTools: "none" },
+    );
+
+    expect(completedToolCalls(events)).toEqual([
+      {
+        kind: "toolCall",
+        id: "toolu_1",
+        name: "mcp__omi__add",
+        server: "omi",
+        tool: "add",
+        input: { a: 2, b: 3 },
+        output: '{"sum":5}',
+        result: { content: [{ type: "text", text: '{"sum":5}' }], structuredContent: { sum: 5 } },
+        error: null,
+        status: "completed",
+      },
+      {
+        kind: "toolCall",
+        id: "toolu_2",
+        name: "mcp__omi__explode",
+        server: "omi",
+        tool: "explode",
+        input: {},
+        output: "kaboom",
+        result: null,
+        error: "kaboom",
+        status: "failed",
+      },
+    ]);
   });
 });

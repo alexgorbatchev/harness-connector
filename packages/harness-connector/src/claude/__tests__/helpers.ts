@@ -1,6 +1,9 @@
 import type {
+  ModelInfo,
   ModelUsage,
   Options,
+  SDKControlGetUsageResponse,
+  SDKControlInitializeResponse,
   SDKAssistantMessage,
   SDKElicitationCompleteMessage,
   SDKMessage,
@@ -15,7 +18,7 @@ import type {
 import { Effect, Fiber, Stream } from "effect";
 
 import type { IAgentThread } from "../../IAgentThread";
-import type { AgentEvent, ApprovalDecision, UserInputResponse } from "../../types";
+import type { AgentEvent, ApprovalDecision, ThreadOptions, ToolCallItem, UserInputResponse } from "../../types";
 import {
   makeClaudeConnector,
   type ClaudeQuery,
@@ -66,8 +69,15 @@ class Channel<A> {
   }
 }
 
+/** Answers for the control requests `getStatus` and `getUsageLimits` send; omitted ones reject. */
+export type FakeClaudeProbe = {
+  initialize?: SDKControlInitializeResponse;
+  models?: ModelInfo[];
+  usage?: SDKControlGetUsageResponse;
+};
+
 /** Builds a `ClaudeQuery` that runs `script` instead of spawning the Claude Code CLI. */
-export function createFakeClaudeQuery(script: FakeClaudeScript): ClaudeQuery {
+export function createFakeClaudeQuery(script: FakeClaudeScript, probe: FakeClaudeProbe = {}): ClaudeQuery {
   return (params: ClaudeQueryParams): ClaudeSession => {
     const output = new Channel<SDKMessage>();
     const prompts = new Channel<SDKUserMessage>();
@@ -87,16 +97,17 @@ export function createFakeClaudeQuery(script: FakeClaudeScript): ClaudeQuery {
       interrupts: () => interrupts,
     };
     void script(context).finally(() => output.close());
-    const notScripted = () => Promise.reject(new Error("Not scripted in this fake session."));
+    const answer = <A>(value: A | undefined): Promise<A> =>
+      value === undefined ? Promise.reject(new Error("Not scripted in this fake session.")) : Promise.resolve(value);
     return {
       [Symbol.asyncIterator]: () => ({ next: () => output.next() }),
       interrupt: async () => {
         interrupts += 1;
         return undefined;
       },
-      initializationResult: notScripted,
-      supportedModels: notScripted,
-      usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: notScripted,
+      initializationResult: () => answer(probe.initialize),
+      supportedModels: () => answer(probe.models),
+      usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: () => answer(probe.usage),
     };
   };
 }
@@ -216,7 +227,7 @@ export function textDelta(index: number, text: string): StreamEvent {
   return { type: "content_block_delta", index, delta: { type: "text_delta", text } };
 }
 
-export function toolResult(toolUseId: string, text: string, isError: boolean): SDKUserMessage {
+export function toolResult(toolUseId: string, text: string, isError: boolean, toolUseResult?: unknown): SDKUserMessage {
   return {
     type: "user",
     message: {
@@ -225,6 +236,7 @@ export function toolResult(toolUseId: string, text: string, isError: boolean): S
     },
     parent_tool_use_id: null,
     session_id: SESSION_ID,
+    ...(toolUseResult === undefined ? {} : { tool_use_result: toolUseResult }),
   };
 }
 
@@ -363,11 +375,12 @@ export function runFakeThread(
   script: FakeClaudeScript,
   spec: ResponderSpec,
   completedTurns: number,
+  threadOptions: Partial<ThreadOptions> = {},
 ): Promise<readonly AgentEvent[]> {
   const connector = makeClaudeConnector({ executablePath: "/bin/true", query: createFakeClaudeQuery(script) });
   return Effect.runPromise(
     Effect.gen(function* () {
-      const thread = yield* connector.startThread({ cwd: "/tmp", permissionMode: "ask" });
+      const thread = yield* connector.startThread({ cwd: "/tmp", permissionMode: "ask", ...threadOptions });
       const events = yield* thread.subscribe;
       const responses = yield* thread.subscribe;
       let completed = 0;
@@ -396,4 +409,16 @@ export function normalizeTurnIds(events: readonly AgentEvent[]): unknown[] {
   });
   const normalized: unknown[] = JSON.parse(text);
   return normalized;
+}
+
+/** The `toolCall` items of `item.completed` events, in order. */
+export function completedToolCalls(events: readonly AgentEvent[]): ToolCallItem[] {
+  return events.flatMap((event) =>
+    event.type === "item.completed" && event.item.kind === "toolCall" ? [event.item] : [],
+  );
+}
+
+/** Builds an initialize response with no commands, agents, or models beyond `account`. */
+export function initializeResponse(account: SDKControlInitializeResponse["account"]): SDKControlInitializeResponse {
+  return { commands: [], agents: [], output_style: "default", available_output_styles: [], models: [], account };
 }

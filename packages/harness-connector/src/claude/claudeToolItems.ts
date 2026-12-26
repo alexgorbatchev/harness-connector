@@ -6,6 +6,7 @@ import type {
   PlanItem,
   PlanStepStatus,
   ToolCallItem,
+  ToolCallResult,
   WebSearchItem,
 } from "../types";
 
@@ -55,8 +56,37 @@ function todoStatus(status: unknown): PlanStepStatus {
   return "pending";
 }
 
+type McpToolName = {
+  server: string | null;
+  tool: string;
+};
+
+const MCP_PREFIX = "mcp__";
+const MCP_SEPARATOR = "__";
+
+/**
+ * Splits `mcp__<server>__<tool>`. Server names may themselves contain `__`, so a configured name that matches
+ * wins over the first separator.
+ */
+function splitMcpToolName(name: string, mcpServerNames: readonly string[]): McpToolName {
+  if (!name.startsWith(MCP_PREFIX)) return { server: null, tool: name };
+  const rest = name.slice(MCP_PREFIX.length);
+  const known = mcpServerNames
+    .filter((server) => rest.startsWith(`${server}${MCP_SEPARATOR}`))
+    .toSorted((a, b) => b.length - a.length)[0];
+  if (known !== undefined) return { server: known, tool: rest.slice(known.length + MCP_SEPARATOR.length) };
+  const separator = rest.indexOf(MCP_SEPARATOR);
+  if (separator <= 0) return { server: null, tool: name };
+  return { server: rest.slice(0, separator), tool: rest.slice(separator + MCP_SEPARATOR.length) };
+}
+
 /** Maps a Claude `tool_use` block to the shared item model, before its result arrives. */
-export function claudeToolUseToItem(id: string, name: string, input: ToolInput): ClaudeToolItem {
+export function claudeToolUseToItem(
+  id: string,
+  name: string,
+  input: ToolInput,
+  mcpServerNames: readonly string[] = [],
+): ClaudeToolItem {
   if (name === "Bash") {
     return {
       kind: "command",
@@ -78,11 +108,54 @@ export function claudeToolUseToItem(id: string, name: string, input: ToolInput):
     );
     return { kind: "plan", id, explanation: null, steps };
   }
-  return { kind: "toolCall", id, name, input, output: "", status: "inProgress" };
+  const { server, tool } = splitMcpToolName(name, mcpServerNames);
+  return {
+    kind: "toolCall",
+    id,
+    name,
+    server,
+    tool,
+    input,
+    output: "",
+    result: null,
+    error: null,
+    status: "inProgress",
+  };
 }
 
-/** Completes a tool item with the text of its `tool_result`. */
-export function completeClaudeToolItem(item: ClaudeToolItem, output: string, isError: boolean): ClaudeToolItem {
+/** The raw result of a finished tool call. */
+export type ClaudeToolOutcome = {
+  /** Text of the `tool_result` block. */
+  output: string;
+  isError: boolean;
+  /** The `tool_result` block's `content`: a string or content blocks. */
+  content?: unknown;
+  /** The SDK's `tool_use_result`; for MCP tools `{ content, structuredContent }` when the tool returned structured content. */
+  toolUseResult?: unknown;
+};
+
+const UNFINISHED_TOOL_ERROR = "The tool call did not finish.";
+
+function contentBlocks(content: unknown): unknown[] {
+  if (typeof content === "string") return content.length > 0 ? [{ type: "text", text: content }] : [];
+  return Array.isArray(content) ? content : [];
+}
+
+function structuredContent(toolUseResult: unknown): unknown {
+  if (typeof toolUseResult !== "object" || toolUseResult === null || Array.isArray(toolUseResult)) return null;
+  return "structuredContent" in toolUseResult ? (toolUseResult.structuredContent ?? null) : null;
+}
+
+function mcpResult(outcome: ClaudeToolOutcome): ToolCallResult {
+  return {
+    content: contentBlocks(outcome.content ?? outcome.output),
+    structuredContent: structuredContent(outcome.toolUseResult),
+  };
+}
+
+/** Completes a tool item with its `tool_result`. */
+export function completeClaudeToolItem(item: ClaudeToolItem, outcome: ClaudeToolOutcome): ClaudeToolItem {
+  const { output, isError } = outcome;
   const status = isError ? "failed" : "completed";
   switch (item.kind) {
     case "command":
@@ -91,7 +164,13 @@ export function completeClaudeToolItem(item: ClaudeToolItem, output: string, isE
     case "webSearch":
       return { ...item, status };
     case "toolCall":
-      return { ...item, output, status };
+      return {
+        ...item,
+        output,
+        status,
+        result: isError || item.server === null ? null : mcpResult(outcome),
+        error: isError ? output || UNFINISHED_TOOL_ERROR : null,
+      };
     default:
       return item;
   }
