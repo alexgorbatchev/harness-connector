@@ -10,7 +10,7 @@ Bun workspace for `@alexgorbatchev/harness-connector`, an Effect-based library t
 
 ## Commands
 
-- Install: `bun install`
+- Install: `bun install` (development needs Bun 1.5.0 or newer for `bun lint`, `bun fmt` and `bun check`)
 - Full validation: `just check` (format check, lint, typecheck, unused code, tests)
 - Fix formatting and lint autofixes: `just fix`
 - Tests: `just test`, or `just connector test` / `just playground test`

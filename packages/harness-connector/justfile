@@ -4,7 +4,7 @@ default:
     @just --list
 
 typecheck:
-    bun run tsc --noEmit -p tsconfig.json
+    bun check --no-script -p tsconfig.json
 
 unused:
     bun run --bun ts-unused check tsconfig.json
