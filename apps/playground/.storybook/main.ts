@@ -1,9 +1,5 @@
-import type { StorybookConfig } from "@storybook/react-vite";
+import { defineStorybookConfig } from "@alexgorbatchev/bun-browser-test/storybook";
 
-const config: StorybookConfig = {
-  framework: "@storybook/react-vite",
+export default defineStorybookConfig({
   stories: ["../src/client/components/stories/*.stories.tsx"],
-  addons: ["@storybook/addon-vitest"],
-};
-
-export default config;
+});

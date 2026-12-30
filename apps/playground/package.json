@@ -3,20 +3,18 @@
   "private": true,
   "type": "module",
   "devDependencies": {
+    "@alexgorbatchev/bun-browser-test": "github:alexgorbatchev/bun-browser-test#fd28bc2e88a9560bdabc3e4349984be032ccabcb",
+    "@alexgorbatchev/storybook-test-runner-bun": "1.1.6",
     "@happy-dom/global-registrator": "21.0.4",
-    "@storybook/addon-vitest": "11.1.0",
-    "@storybook/react-vite": "11.1.0",
-    "@tailwindcss/vite": "4.3.5",
+    "@storybook/react": "11.1.0",
+    "@tailwindcss/postcss": "4.3.5",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitest/browser-playwright": "5.1.2",
     "playwright": "1.66.1",
     "storybook": "11.1.0",
-    "tailwindcss": "4.3.5",
-    "vite": "8.4.6",
-    "vitest": "5.1.2"
+    "tailwindcss": "4.3.5"
   },
   "dependencies": {
     "@alexgorbatchev/harness-connector": "workspace:*",

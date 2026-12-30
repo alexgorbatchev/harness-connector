@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/react-vite";
+import type { Meta, StoryObj } from "@storybook/react";
 import { expect } from "storybook/test";
 
 import { ProviderBadge as Component } from "../ProviderBadge";
